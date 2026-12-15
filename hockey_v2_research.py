@@ -75,12 +75,22 @@ def normalize_finished_matches(events: list[dict], date_parser=None) -> list[dic
     return rows
 
 
-def _weighted_mean(values: list[float], half_life_days: float = 30.0) -> float | None:
+def _weighted_mean(values: list[float], dates: list[datetime | None] | None = None,
+                   half_life_days: float = 30.0) -> float | None:
     if not values:
         return None
-    # Values are oldest-to-newest; absent dates still receive a gentle recency weight.
-    weights = [exp(-log(2) * (len(values) - 1 - i) / 8.0)
-               for i in range(len(values))]
+    valid_dates = [d for d in (dates or []) if isinstance(d, datetime)]
+    if len(valid_dates) == len(values):
+        latest = max(valid_dates)
+        weights = [
+            exp(-log(2) * max(0.0, (latest - d).total_seconds() / 86400.0)
+                / half_life_days)
+            for d in valid_dates
+        ]
+    else:
+        # If the feed has no usable dates, use a deterministic recency fallback.
+        weights = [exp(-log(2) * (len(values) - 1 - i) / 8.0)
+                   for i in range(len(values))]
     denom = sum(weights)
     return sum(v * w for v, w in zip(values, weights)) / denom
 
@@ -112,13 +122,20 @@ def _team_for_against(row: dict, team_id: str) -> tuple[int, int]:
 
 def estimate_total_distribution(home_id: str, away_id: str, matches: list[dict],
                                 form_count: int = 10,
-                                prior_strength: float = 5.0) -> dict:
+                                prior_strength: float = 5.0,
+                                league: str | None = None) -> dict:
     """Оценивает суммарные голы через домашние/гостевые GF/GA и NB/Poisson."""
     if not matches:
         raise ValueError("Для оценки нужна история завершённых матчей")
 
-    league_matches = [m for m in matches
-                      if m.get("league") == matches[-1].get("league")]
+    if league is None:
+        league_counts = {}
+        for row in matches:
+            name = row.get("league")
+            if name:
+                league_counts[name] = league_counts.get(name, 0) + 1
+        league = max(league_counts, key=league_counts.get) if league_counts else None
+    league_matches = [m for m in matches if league and m.get("league") == league]
     league_matches = league_matches or matches
     league_team_mean = (
         sum(m["total"] for m in league_matches) / len(league_matches) / 2.0
@@ -134,7 +151,9 @@ def estimate_total_distribution(home_id: str, away_id: str, matches: list[dict],
     def form(rows, team_id, index):
         sample = rows[-form_count:]
         gf, ga = zip(*[_team_for_against(r, team_id) for r in sample])
-        return _weighted_mean(list(gf if index == "gf" else ga)), len(sample)
+        dates = [r.get("date") for r in sample]
+        values = list(gf if index == "gf" else ga)
+        return _weighted_mean(values, dates), len(sample)
 
     hgf, hn1 = form(home_venue or home_all, str(home_id), "gf")
     hga, hn2 = form(home_venue or home_all, str(home_id), "ga")
