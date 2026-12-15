@@ -14,16 +14,9 @@ import pytz
 
 BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("BOT_TOKEN_PROGNOZ")
 
-# Основные исходные имена + распространённые legacy-имена.
-# Значения на Bothost переименовывать не требуется.
-CHANNEL_PROGNOZ = (
-    os.getenv("CHAT_ID_21")
-    or os.getenv("CHANNEL_PROGNOZ")
-    or os.getenv("CHAT_ID")
-    or os.getenv("CHANNEL_ID")
-    or os.getenv("TELEGRAM_CHAT_ID")
-)
-CHAT_ID = CHANNEL_PROGNOZ
+# Имя переменной канала указано в README проекта.
+CHAT_ID = os.getenv("CHAT_ID_HOCKEY")
+CHANNEL_PROGNOZ = CHAT_ID
 CHANNEL_STATS = os.getenv("CHANNEL_STATS")
 
 if not BOT_TOKEN:
