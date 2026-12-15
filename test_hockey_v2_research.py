@@ -6,6 +6,7 @@ from hockey_v2_research import (
     evaluate_market,
     select_value_bet,
     settlement_probabilities,
+    team_pair_match_score,
 )
 
 
@@ -128,6 +129,25 @@ class HockeyTotalsResearchTests(unittest.TestCase):
         self.assertEqual(extract_total_markets(game), [
             {"line": 5.75, "over": 2.03, "under": 1.63},
         ])
+
+
+    def test_team_pair_match_handles_cyrillic_english_names_and_order(self):
+        score, first, second = team_pair_match_score(
+            "Динамо Молодечно", "Неман Гродно",
+            ["Neman Grodno", "Dinamo Molodechno"],
+            ["Dinamo Molodechno", "Neman Grodno"],
+        )
+        self.assertGreaterEqual(first, 0.80)
+        self.assertGreaterEqual(second, 0.80)
+        self.assertGreaterEqual(score, 0.80)
+
+    def test_team_pair_match_rejects_unrelated_teams(self):
+        score, first, second = team_pair_match_score(
+            "Динамо Молодечно", "Неман Гродно",
+            ["Boston Bruins"], ["Florida Panthers"],
+        )
+        self.assertLess(first, 0.80)
+        self.assertLess(second, 0.80)
 
     def test_value_bet_uses_real_market_odds(self):
         result = evaluate_market(dist_at(6), 5.5, "over", 2.0)
