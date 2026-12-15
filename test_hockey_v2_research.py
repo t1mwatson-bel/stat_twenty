@@ -107,6 +107,28 @@ class HockeyTotalsResearchTests(unittest.TestCase):
             {"line": 6.5, "over": 2.1},
         ])
 
+    def test_three_quarter_line_splits_stake(self):
+        result = settlement_probabilities(dist_at(6), 5.75, "over")
+        self.assertAlmostEqual(result["push"], 0.5)
+        self.assertAlmostEqual(result["lose"], 0.5)
+        self.assertAlmostEqual(result["win"], 0.0)
+
+    def test_alternative_group_99_totals(self):
+        game = {
+            "eventGroups": [{
+                "groupId": 99,
+                "events": [{
+                    "market": [
+                        {"type": 3827, "parameter": 5.75, "cf": 2.03},
+                        {"type": 3828, "parameter": 5.75, "cf": 1.63},
+                    ]
+                }]
+            }]
+        }
+        self.assertEqual(extract_total_markets(game), [
+            {"line": 5.75, "over": 2.03, "under": 1.63},
+        ])
+
     def test_value_bet_uses_real_market_odds(self):
         result = evaluate_market(dist_at(6), 5.5, "over", 2.0)
         self.assertAlmostEqual(result["ev"], 1.0)
