@@ -282,6 +282,51 @@ def _walk_event_items(value):
             yield from _walk_event_items(child)
 
 
+_CYRILLIC_TO_LATIN = str.maketrans({
+    "а":"a", "б":"b", "в":"v", "г":"g", "д":"d", "е":"e", "ё":"yo",
+    "ж":"zh", "з":"z", "и":"i", "й":"y", "к":"k", "л":"l", "м":"m",
+    "н":"n", "о":"o", "п":"p", "р":"r", "с":"s", "т":"t", "у":"u",
+    "ф":"f", "х":"kh", "ц":"ts", "ч":"ch", "ш":"sh", "щ":"shch",
+    "ъ":"", "ы":"y", "ь":"", "э":"e", "ю":"yu", "я":"ya",
+})
+
+
+def _team_key(value: Any) -> str:
+    return "".join(ch for ch in str(value or "").lower().translate(_CYRILLIC_TO_LATIN)
+                   if ch.isalnum())
+
+
+def _team_similarity(left: str, right: str) -> float:
+    from difflib import SequenceMatcher
+    a, b = _team_key(left), _team_key(right)
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    if min(len(a), len(b)) >= 5 and (a in b or b in a):
+        return 0.94
+    ratio = SequenceMatcher(None, a, b).ratio()
+    # Token overlap tolerates prefixes such as HC/HK and minor name variants.
+    at = {x for x in __import__("re").split(r"[^a-z0-9]+", str(left).lower().translate(_CYRILLIC_TO_LATIN)) if len(x) > 2}
+    bt = {x for x in __import__("re").split(r"[^a-z0-9]+", str(right).lower().translate(_CYRILLIC_TO_LATIN)) if len(x) > 2}
+    overlap = len(at & bt) / max(1, min(len(at), len(bt)))
+    return max(ratio, overlap * 0.92)
+
+
+def team_pair_match_score(team1: str, team2: str,
+                          candidates1: list[str], candidates2: list[str]) -> tuple[float, float, float]:
+    """Returns best pair score and per-team scores, independent of home/away order."""
+    direct1 = max((_team_similarity(team1, name) for name in candidates1), default=0.0)
+    direct2 = max((_team_similarity(team2, name) for name in candidates2), default=0.0)
+    reverse1 = max((_team_similarity(team1, name) for name in candidates2), default=0.0)
+    reverse2 = max((_team_similarity(team2, name) for name in candidates1), default=0.0)
+    direct = min(direct1, direct2)
+    reverse = min(reverse1, reverse2)
+    if reverse > direct:
+        return reverse, reverse1, reverse2
+    return direct, direct1, direct2
+
+
 def extract_total_markets(game: dict) -> list[dict]:
     """Извлекает ТБ/ТМ из group 17 (type 9/10) и альтернативной group 99."""
     found: dict[float, dict] = {}
@@ -292,7 +337,10 @@ def extract_total_markets(game: dict) -> list[dict]:
     for group in sources:
         if not isinstance(group, dict):
             continue
-        group_id = group.get("groupId")
+        try:
+            group_id = int(group.get("groupId"))
+        except (TypeError, ValueError):
+            continue
         if group_id not in (17, 99):
             continue
         for item in _walk_event_items(group.get("events") or []):
@@ -303,7 +351,10 @@ def extract_total_markets(game: dict) -> list[dict]:
                 continue
             if odds <= 1.0:
                 continue
-            event_type = item.get("type")
+            try:
+                event_type = int(item.get("type"))
+            except (TypeError, ValueError):
+                continue
             side = ("over" if event_type in (9, 3827)
                     else "under" if event_type in (10, 3828) else None)
             if side is None:
