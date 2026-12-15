@@ -294,7 +294,7 @@ def xbet_extract_total(game, line):
 
 
 def xbet_find_game_by_teams(team1, team2, league_name=None, start_dt=None):
-    """Ищет матч по паре команд, а при наличии — дополнительно по лиге и времени."""
+    """Ищет матч только при надёжном совпадении команд, лиги и времени."""
     games = xbet_get_games()
     if not games:
         return None
@@ -328,7 +328,6 @@ def xbet_find_game_by_teams(team1, team2, league_name=None, start_dt=None):
         if not team_match:
             continue
 
-        league_delta = 0
         if target_league:
             liga = g.get("liga") or {}
             league_candidates = [
@@ -336,13 +335,15 @@ def xbet_find_game_by_teams(team1, team2, league_name=None, start_dt=None):
                 ruscore_normalize_team(liga.get("nameEng", "")),
             ]
             league_candidates = [x for x in league_candidates if x]
-            if league_candidates and not any(
+            # При заданной лиге отсутствие лиги в 1xBet — не повод
+            # принимать потенциально чужой матч.
+            if not league_candidates or not any(
                 target_league == x or target_league in x or x in target_league
                 for x in league_candidates
             ):
                 continue
 
-        time_delta = float("inf")
+        time_delta = 0.0
         if target_ts is not None:
             raw_ts = g.get("startTs")
             if raw_ts is None:
@@ -352,20 +353,25 @@ def xbet_find_game_by_teams(team1, team2, league_name=None, start_dt=None):
                 if game_ts > 10_000_000_000:
                     game_ts /= 1000
                 time_delta = abs(game_ts - target_ts)
-                if time_delta > 12 * 60 * 60:
-                    continue
             except (TypeError, ValueError):
-                pass
-        candidates.append((time_delta, league_delta, g))
+                # Без времени нельзя безопасно выбрать один из возможных матчей.
+                continue
+            if time_delta > 12 * 60 * 60:
+                continue
+
+        candidates.append((time_delta, g))
 
     if not candidates:
         return None
-    candidates.sort(key=lambda item: (item[0], item[1]))
-    return candidates[0][2]
+    candidates.sort(key=lambda item: item[0])
+    return candidates[0][1]
 
 
-def xbet_get_odds_for_bet(match_team1, match_team2, bet_type, line=None):
-    game = xbet_find_game_by_teams(match_team1, match_team2)
+def xbet_get_odds_for_bet(match_team1, match_team2, bet_type, line=None,
+                          league_name=None, start_dt=None):
+    game = xbet_find_game_by_teams(
+        match_team1, match_team2, league_name=league_name, start_dt=start_dt
+    )
     if not game:
         return None
     if bet_type == "total":
@@ -912,7 +918,15 @@ def monitor():
                     try:
                         v2_id1, _ = find_team(m["team1"], name_index)
                         v2_id2, _ = find_team(m["team2"], name_index)
-                        if v2_id1 and v2_id2 and v2_history:
+                        if not v2_history:
+                            print(f"🧪 V2 SHADOW | {m['match']} | история не нормализована", flush=True)
+                        elif not v2_id1 or not v2_id2:
+                            print(
+                                f"🧪 V2 SHADOW | {m['match']} | "
+                                f"не сопоставлены команды: {m['team1']} / {m['team2']}",
+                                flush=True,
+                            )
+                        else:
                             v2_estimate = estimate_total_distribution(
                                 v2_id1, v2_id2, v2_history, league=m["league"]
                             )
@@ -959,7 +973,8 @@ def monitor():
                 try:
                     odds = xbet_get_odds_for_bet(
                         m["team1"], m["team2"],
-                        bet["bet_type"], bet.get("line")
+                        bet["bet_type"], bet.get("line"),
+                        league_name=m["league"], start_dt=m["start_dt"]
                     )
                 except Exception as e:
                     print(f"   ⚠️ 1xBet odds: {e}", flush=True)
