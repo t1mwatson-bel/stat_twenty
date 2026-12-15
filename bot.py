@@ -764,8 +764,13 @@ def get_today_matches():
         if start_dt is None:
             continue
 
+        # ПРЕМАТЧ-ONLY: live и уже начавшиеся матчи полностью исключаем.
+        status = event.get("status") or {}
+        if status.get("isLive"):
+            continue
+
         diff_min = (start_dt - now).total_seconds() / 60
-        if diff_min < -120:
+        if diff_min <= 0:
             continue
 
         if ruscore_is_finished(event):
