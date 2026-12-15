@@ -57,24 +57,25 @@ def check_xbet():
         raise RuntimeError("No event objects with opponent1/opponent2 found in live 1xBet response")
 
     with_markets = 0
-    for game in games[:12]:
+    for index, game in enumerate(games):
         one = game.get("opponent1") or {}
         two = game.get("opponent2") or {}
         league = game.get("liga") or {}
         markets = extract_total_markets(game)
         if markets:
             with_markets += 1
-        print(
-            "MATCH | "
-            + str(one.get("fullName") or one.get("fullNameEng") or "?")
-            + " - "
-            + str(two.get("fullName") or two.get("fullNameEng") or "?")
-            + " | league=" + str(league.get("name") or league.get("nameEng") or "?")
-            + " | total_markets=" + str(len(markets))
-            + " | sample=" + str(markets[:4]),
-            flush=True,
-        )
-    print(f"Events with parsed totals (first 12): {with_markets}", flush=True)
+        if index < 12:
+            print(
+                "MATCH | "
+                + str(one.get("fullName") or one.get("fullNameEng") or "?")
+                + " - "
+                + str(two.get("fullName") or two.get("fullNameEng") or "?")
+                + " | league=" + str(league.get("name") or league.get("nameEng") or "?")
+                + " | total_markets=" + str(len(markets))
+                + " | sample=" + str(markets[:4]),
+                flush=True,
+            )
+    print(f"Events with parsed totals: {with_markets}/{len(games)}", flush=True)
     if with_markets == 0:
         raise RuntimeError("Events found, but hockey_v2_research.extract_total_markets parsed zero totals")
 
