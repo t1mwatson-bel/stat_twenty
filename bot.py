@@ -294,83 +294,97 @@ def xbet_extract_total(game, line):
 
 
 def xbet_find_game_by_teams(team1, team2, league_name=None, start_dt=None):
-    """Ищет матч только при надёжном совпадении команд, лиги и времени."""
+    """Сопоставляет Ruscore и 1xBet по двум командам, времени и лиге."""
     games = xbet_get_games()
     if not games:
-        return None
-
-    n1 = ruscore_normalize_team(team1)
-    n2 = ruscore_normalize_team(team2)
-    if not n1 or not n2:
         return None
 
     target_league = ruscore_normalize_team(league_name) if league_name else ""
     target_ts = start_dt.timestamp() if start_dt is not None else None
     candidates = []
+    closest = []
 
     for g in games:
         if not isinstance(g, dict):
             continue
         o1_data = g.get("opponent1") or {}
         o2_data = g.get("opponent2") or {}
-        candidates1 = [o1_data.get("fullName", ""), o1_data.get("fullNameEng", "")]
-        candidates2 = [o2_data.get("fullName", ""), o2_data.get("fullNameEng", "")]
-        team_match = False
-        for o1 in candidates1:
-            for o2 in candidates2:
-                gn1 = ruscore_normalize_team(o1)
-                gn2 = ruscore_normalize_team(o2)
-                if (gn1 == n1 and gn2 == n2) or (gn1 == n2 and gn2 == n1):
-                    team_match = True
-                    break
-            if team_match:
-                break
-        if not team_match:
-            continue
+        names1 = [o1_data.get("fullName", ""), o1_data.get("fullNameEng", "")]
+        names2 = [o2_data.get("fullName", ""), o2_data.get("fullNameEng", "")]
+        pair_score, score1, score2 = team_pair_match_score(
+            team1, team2, names1, names2
+        )
 
-        league_match = False
-        if target_league:
-            liga = g.get("liga") or {}
-            league_candidates = [
-                ruscore_normalize_team(liga.get("name", "")),
-                ruscore_normalize_team(liga.get("nameEng", "")),
-            ]
-            league_candidates = [x for x in league_candidates if x]
-            league_match = any(
-                target_league == x or target_league in x or x in target_league
-                for x in league_candidates
-            )
-
-        time_delta = 0.0
+        raw_ts = g.get("startTs")
+        if raw_ts is None:
+            raw_ts = (g.get("matchInfo") or {}).get("startTs")
+        time_delta = None
         if target_ts is not None:
-            raw_ts = g.get("startTs")
-            if raw_ts is None:
-                raw_ts = (g.get("matchInfo") or {}).get("startTs")
             try:
                 game_ts = float(raw_ts)
                 if game_ts > 10_000_000_000:
                     game_ts /= 1000
                 time_delta = abs(game_ts - target_ts)
             except (TypeError, ValueError):
-                # Без времени нельзя безопасно выбрать один из возможных матчей.
                 continue
             if time_delta > 12 * 60 * 60:
                 continue
 
-        candidates.append((0 if league_match or not target_league else 1, time_delta, g))
+        liga = g.get("liga") or {}
+        league_candidates = [
+            ruscore_normalize_team(liga.get("name", "")),
+            ruscore_normalize_team(liga.get("nameEng", "")),
+        ]
+        league_candidates = [x for x in league_candidates if x]
+        league_match = bool(
+            not target_league or any(
+                target_league == x or target_league in x or x in target_league
+                for x in league_candidates
+            )
+        )
+
+        closest.append((pair_score, score1, score2, time_delta, g))
+        # Не принимаем слабое совпадение одной из команд: это защита от чужого матча.
+        if score1 < 0.80 or score2 < 0.80:
+            continue
+        candidates.append((not league_match, -(min(score1, score2)), time_delta or 0, g))
 
     if not candidates:
+        closest.sort(key=lambda item: (-(min(item[1], item[2])), item[3] or 0))
+        if closest:
+            best = closest[0]
+            o1 = best[4].get("opponent1") or {}
+            o2 = best[4].get("opponent2") or {}
+            print(
+                f"   🔎 1xBet match not found: {team1} / {team2}; "
+                f"closest={o1.get('fullName') or o1.get('fullNameEng')} / "
+                f"{o2.get('fullName') or o2.get('fullNameEng')}; "
+                f"name_scores={best[1]:.2f}/{best[2]:.2f}; "
+                f"time_delta_min={best[3] / 60:.0f}" if best[3] is not None else
+                f"   🔎 1xBet match not found: {team1} / {team2}; "
+                f"closest={o1.get('fullName') or o1.get('fullNameEng')} / "
+                f"{o2.get('fullName') or o2.get('fullNameEng')}; "
+                f"name_scores={best[1]:.2f}/{best[2]:.2f}",
+                flush=True,
+            )
+        else:
+            print(f"   🔎 1xBet match not found: {team1} / {team2}; feed is empty", flush=True)
         return None
 
-    # Названия лиг у Ruscore и 1xBet иногда различаются по языку.
-    # При несовпадении названий принимаем матч только если пара команд
-    # и время дают ровно один вариант; при неоднозначности отказываемся.
-    if target_league and not any(item[0] == 0 for item in candidates):
-        if len(candidates) != 1:
-            return None
+    candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+    # Если лучшие варианты почти равны, не рискуем выбрать не тот матч.
+    if len(candidates) > 1:
+        first, second = candidates[0], candidates[1]
+        if first[0] == second[0] and abs(first[1] - second[1]) < 0.015:
+            if first[2] == 0 or second[2] == 0 or abs(first[2] - second[2]) < 300:
+                print(
+                    f"   ⚠️ 1xBet match ambiguous: {team1} / {team2}; "
+                    f"candidates={len(candidates)}",
+                    flush=True,
+                )
+                return None
 
-    candidates.sort(key=lambda item: (item[0], item[1]))
-    return candidates[0][2]
+    return candidates[0][3]
 
 
 def xbet_get_odds_for_bet(match_team1, match_team2, bet_type, line=None,
