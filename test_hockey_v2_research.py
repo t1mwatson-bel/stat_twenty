@@ -149,6 +149,21 @@ class HockeyTotalsResearchTests(unittest.TestCase):
         self.assertLess(first, 0.80)
         self.assertLess(second, 0.80)
 
+
+    def test_market_parser_accepts_string_ids_from_api(self):
+        game = {
+            "centralBlockEventGroups": [{
+                "groupId": "17",
+                "events": [[
+                    {"type": "9", "parameter": "5.5", "cf": "1.70"},
+                    {"type": "10", "parameter": "5.5", "cf": "2.20"},
+                ]]
+            }]
+        }
+        self.assertEqual(extract_total_markets(game), [
+            {"line": 5.5, "over": 1.7, "under": 2.2},
+        ])
+
     def test_value_bet_uses_real_market_odds(self):
         result = evaluate_market(dist_at(6), 5.5, "over", 2.0)
         self.assertAlmostEqual(result["ev"], 1.0)
