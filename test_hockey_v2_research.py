@@ -56,6 +56,41 @@ class HockeyTotalsResearchTests(unittest.TestCase):
         self.assertAlmostEqual(sum(result["probabilities"]), 1.0, places=8)
         self.assertIn(result["family"], ("poisson", "negative_binomial"))
 
+    def test_normalize_finished_matches(self):
+        from hockey_v2_research import normalize_finished_matches
+        events = [{
+            "status": {"label": "Finished"},
+            "time": "2026-12-14T18:00:00Z",
+            "_league_name": "NHL",
+            "home": {"id": 10, "name": "Home"},
+            "away": {"id": 20, "name": "Away"},
+            "score": [{"type": "overall", "home": 3, "away": 2}],
+        }]
+        rows = normalize_finished_matches(events)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["total"], 5)
+        self.assertEqual(rows[0]["league"], "NHL")
+
+    def test_team_form_is_filtered_by_league(self):
+        matches = []
+        for league, home_goals, away_goals in (("NHL", 2, 2), ("AHL", 6, 5)):
+            for i in range(6):
+                matches.append({
+                    "date": None, "league": league,
+                    "home_id": "A", "away_id": "B",
+                    "home_goals": home_goals, "away_goals": away_goals,
+                    "total": home_goals + away_goals,
+                })
+                matches.append({
+                    "date": None, "league": league,
+                    "home_id": "B", "away_id": "A",
+                    "home_goals": away_goals, "away_goals": home_goals,
+                    "total": home_goals + away_goals,
+                })
+        nhl = estimate_total_distribution("A", "B", matches, league="NHL")
+        ahl = estimate_total_distribution("A", "B", matches, league="AHL")
+        self.assertLess(nhl["expected_total"], ahl["expected_total"])
+
     def test_market_parser_reads_over_and_under(self):
         game = {
             "centralBlockEventGroups": [{
