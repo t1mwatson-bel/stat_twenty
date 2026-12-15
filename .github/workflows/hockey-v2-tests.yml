@@ -2,7 +2,7 @@ name: Hockey v2 research tests
 
 on:
   push:
-    branches: [hockey-v2-research]
+    branches: [main, hockey-v2-research]
   pull_request:
     branches: [main]
 
@@ -21,7 +21,7 @@ jobs:
       - name: Import bot with original environment variable names
         env:
           BOT_TOKEN: ci-placeholder
-          CHAT_ID_21: ci-placeholder
+          CHAT_ID_FOOTBALL: ci-placeholder
         run: python -c "import bot; print('bot import OK')"
       - name: Run research tests
         run: python -m unittest -v test_hockey_v2_research.py
