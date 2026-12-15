@@ -584,7 +584,8 @@ def get_h2h_rows(id1, id2, h2h_index, count):
 # Анализ матча и выбор прогноза находятся в model.py
 from model import analyze, decide_bet, train_from_events
 from hockey_v2_research import (normalize_finished_matches, estimate_total_distribution,
-                                extract_total_markets, select_value_bet)
+                                extract_total_markets, select_value_bet,
+                                team_pair_match_score)
 
 # =====================================================================
 # ФОРМАТЫ
