@@ -18,5 +18,5 @@ jobs:
         run: python -m pip install requests
       - name: Probe live 1xBet and Ruscore feeds (read-only)
         env:
-          RUSCORE_API_KEY: ${{ secrets.RUSCORE_API_KEY }}
+          RUSCORE_API_KEY: ${{ secrets.RUSCORE_API_KEY || vars.RUSCORE_API_KEY }}
         run: python hockey_v2_live_smoke.py
