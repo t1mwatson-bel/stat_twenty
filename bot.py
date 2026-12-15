@@ -422,6 +422,8 @@ def get_h2h_rows(id1, id2, h2h_index, count):
 
 # Анализ матча и выбор прогноза находятся в model.py
 from model import analyze, decide_bet, train_from_events
+from hockey_v2_research import (normalize_finished_matches, estimate_total_distribution,
+                                extract_total_markets, select_value_bet)
 
 # =====================================================================
 # ФОРМАТЫ
@@ -853,7 +855,44 @@ def monitor():
             name_index = build_name_index(history_events)
 
             new_preds = 0
+            v2_history = normalize_finished_matches(
+                history_events, date_parser=ruscore_get_datetime
+            )
             for m in matches:
+                # Исследовательская модель работает только в shadow-режиме:
+                # считает ТБ/ТМ по реальным котировкам, но не отправляет прогнозы.
+                if HOCKEY_V2_SHADOW:
+                    try:
+                        v2_id1, _ = find_team(m["team1"], name_index)
+                        v2_id2, _ = find_team(m["team2"], name_index)
+                        if v2_id1 and v2_id2 and v2_history:
+                            v2_estimate = estimate_total_distribution(
+                                v2_id1, v2_id2, v2_history, league=m["league"]
+                            )
+                            v2_game = xbet_find_game_by_teams(m["team1"], m["team2"])
+                            v2_markets = extract_total_markets(v2_game) if v2_game else []
+                            v2_bet = select_value_bet(
+                                v2_estimate["probabilities"], v2_markets, min_ev=0.03
+                            )
+                            if v2_bet:
+                                print(
+                                    f"🧪 V2 SHADOW | {m['match']} | "
+                                    f"{v2_bet['side'].upper()} {v2_bet['line']:g} "
+                                    f"@ {v2_bet['odds']:.2f} | "
+                                    f"Pwin={v2_bet['win']*100:.1f}% "
+                                    f"Ppush={v2_bet['push']*100:.1f}% "
+                                    f"EV={v2_bet['ev']*100:+.1f}%",
+                                    flush=True,
+                                )
+                            else:
+                                print(
+                                    f"🧪 V2 SHADOW | {m['match']} | "
+                                    f"рынков={len(v2_markets)} | value-ставки нет",
+                                    flush=True,
+                                )
+                    except Exception as v2_error:
+                        print(f"⚠️ V2 SHADOW {m['match']}: {v2_error}", flush=True)
+
                 gid = m["gid"]
                 if gid in predictions:
                     continue
