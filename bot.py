@@ -235,25 +235,35 @@ def ruscore_normalize_team(name):
 # 1XBET — СБОР КЭФОВ
 # =====================================================================
 def xbet_get_games():
+    """Получает хоккейный фид одним запросом с исходными параметрами 1xBet."""
     now_ts = time.time()
-    if xbet_odds_cache["games"] and now_ts - xbet_odds_cache["ts"] < XBET_CACHE_SEC:
+    if xbet_odds_cache["ts"] and now_ts - xbet_odds_cache["ts"] < XBET_CACHE_SEC:
         return xbet_odds_cache["games"]
 
     all_games = []
-    for league_name, lid in XBET_LEAGUE_IDS.items():
-        params = dict(XBET_PARAMS)
-        params["selectedMs"] = f"2.2.{lid}"
-        try:
-            r = requests.get(XBET_URL, params=params, headers=XBET_HEADERS, timeout=15)
-            if r.status_code == 200:
-                data = r.json()
-                if isinstance(data, list):
-                    all_games.extend(data)
-                    print(f"   💰 1xBet {league_name}: {len(data)} матчей", flush=True)
-            else:
-                print(f"   ⚠️ 1xBet {league_name}: {r.status_code}", flush=True)
-        except Exception as e:
-            print(f"   ⚠️ 1xBet {league_name}: {e}", flush=True)
+    try:
+        r = requests.get(
+            XBET_URL,
+            params=dict(XBET_PARAMS),
+            headers=XBET_HEADERS,
+            timeout=15,
+        )
+        if r.status_code == 200:
+            data = r.json()
+            if isinstance(data, list):
+                all_games = [item for item in data if isinstance(item, dict)]
+            elif isinstance(data, dict):
+                # На случай, если API оборачивает список матчей в объект.
+                for key in ("games", "data", "events"):
+                    candidate = data.get(key)
+                    if isinstance(candidate, list):
+                        all_games = [item for item in candidate if isinstance(item, dict)]
+                        break
+            print(f"   💰 1xBet хоккейный фид: {len(all_games)} матчей", flush=True)
+        else:
+            print(f"   ⚠️ 1xBet: HTTP {r.status_code}", flush=True)
+    except Exception as e:
+        print(f"   ⚠️ 1xBet: {e}", flush=True)
 
     xbet_odds_cache["ts"] = now_ts
     xbet_odds_cache["games"] = all_games
@@ -283,7 +293,8 @@ def xbet_extract_total(game, line):
     return None
 
 
-def xbet_find_game_by_teams(team1, team2):
+def xbet_find_game_by_teams(team1, team2, league_name=None, start_dt=None):
+    """Ищет матч только при надёжном совпадении команд, лиги и времени."""
     games = xbet_get_games()
     if not games:
         return None
@@ -293,6 +304,10 @@ def xbet_find_game_by_teams(team1, team2):
     if not n1 or not n2:
         return None
 
+    target_league = ruscore_normalize_team(league_name) if league_name else ""
+    target_ts = start_dt.timestamp() if start_dt is not None else None
+    candidates = []
+
     for g in games:
         if not isinstance(g, dict):
             continue
@@ -300,25 +315,69 @@ def xbet_find_game_by_teams(team1, team2):
         o2_data = g.get("opponent2") or {}
         candidates1 = [o1_data.get("fullName", ""), o1_data.get("fullNameEng", "")]
         candidates2 = [o2_data.get("fullName", ""), o2_data.get("fullNameEng", "")]
+        team_match = False
         for o1 in candidates1:
             for o2 in candidates2:
                 gn1 = ruscore_normalize_team(o1)
                 gn2 = ruscore_normalize_team(o2)
-                if not gn1 or not gn2:
-                    continue
                 if (gn1 == n1 and gn2 == n2) or (gn1 == n2 and gn2 == n1):
-                    return g
-                f1 = n1.split()[0] if n1.split() else ""
-                f2 = n2.split()[0] if n2.split() else ""
-                gf1 = gn1.split()[0] if gn1.split() else ""
-                gf2 = gn2.split()[0] if gn2.split() else ""
-                if len(f1) >= 4 and len(f2) >= 4 and f1 == gf1 and f2 == gf2:
-                    return g
-    return None
+                    team_match = True
+                    break
+            if team_match:
+                break
+        if not team_match:
+            continue
+
+        league_match = False
+        if target_league:
+            liga = g.get("liga") or {}
+            league_candidates = [
+                ruscore_normalize_team(liga.get("name", "")),
+                ruscore_normalize_team(liga.get("nameEng", "")),
+            ]
+            league_candidates = [x for x in league_candidates if x]
+            league_match = any(
+                target_league == x or target_league in x or x in target_league
+                for x in league_candidates
+            )
+
+        time_delta = 0.0
+        if target_ts is not None:
+            raw_ts = g.get("startTs")
+            if raw_ts is None:
+                raw_ts = (g.get("matchInfo") or {}).get("startTs")
+            try:
+                game_ts = float(raw_ts)
+                if game_ts > 10_000_000_000:
+                    game_ts /= 1000
+                time_delta = abs(game_ts - target_ts)
+            except (TypeError, ValueError):
+                # Без времени нельзя безопасно выбрать один из возможных матчей.
+                continue
+            if time_delta > 12 * 60 * 60:
+                continue
+
+        candidates.append((0 if league_match or not target_league else 1, time_delta, g))
+
+    if not candidates:
+        return None
+
+    # Названия лиг у Ruscore и 1xBet иногда различаются по языку.
+    # При несовпадении названий принимаем матч только если пара команд
+    # и время дают ровно один вариант; при неоднозначности отказываемся.
+    if target_league and not any(item[0] == 0 for item in candidates):
+        if len(candidates) != 1:
+            return None
+
+    candidates.sort(key=lambda item: (item[0], item[1]))
+    return candidates[0][2]
 
 
-def xbet_get_odds_for_bet(match_team1, match_team2, bet_type, line=None):
-    game = xbet_find_game_by_teams(match_team1, match_team2)
+def xbet_get_odds_for_bet(match_team1, match_team2, bet_type, line=None,
+                          league_name=None, start_dt=None):
+    game = xbet_find_game_by_teams(
+        match_team1, match_team2, league_name=league_name, start_dt=start_dt
+    )
     if not game:
         return None
     if bet_type == "total":
@@ -422,6 +481,8 @@ def get_h2h_rows(id1, id2, h2h_index, count):
 
 # Анализ матча и выбор прогноза находятся в model.py
 from model import analyze, decide_bet, train_from_events
+from hockey_v2_research import (normalize_finished_matches, estimate_total_distribution,
+                                extract_total_markets, select_value_bet)
 
 # =====================================================================
 # ФОРМАТЫ
@@ -853,7 +914,55 @@ def monitor():
             name_index = build_name_index(history_events)
 
             new_preds = 0
+            v2_history = normalize_finished_matches(
+                history_events, date_parser=ruscore_get_datetime
+            )
             for m in matches:
+                # Исследовательская модель работает только в shadow-режиме:
+                # считает ТБ/ТМ по реальным котировкам, но не отправляет прогнозы.
+                if HOCKEY_V2_SHADOW:
+                    try:
+                        v2_id1, _ = find_team(m["team1"], name_index)
+                        v2_id2, _ = find_team(m["team2"], name_index)
+                        if not v2_history:
+                            print(f"🧪 V2 SHADOW | {m['match']} | история не нормализована", flush=True)
+                        elif not v2_id1 or not v2_id2:
+                            print(
+                                f"🧪 V2 SHADOW | {m['match']} | "
+                                f"не сопоставлены команды: {m['team1']} / {m['team2']}",
+                                flush=True,
+                            )
+                        else:
+                            v2_estimate = estimate_total_distribution(
+                                v2_id1, v2_id2, v2_history, league=m["league"]
+                            )
+                            v2_game = xbet_find_game_by_teams(
+                                m["team1"], m["team2"],
+                                league_name=m["league"], start_dt=m["start_dt"]
+                            )
+                            v2_markets = extract_total_markets(v2_game) if v2_game else []
+                            v2_bet = select_value_bet(
+                                v2_estimate["probabilities"], v2_markets, min_ev=0.03
+                            )
+                            if v2_bet:
+                                print(
+                                    f"🧪 V2 SHADOW | {m['match']} | "
+                                    f"{v2_bet['side'].upper()} {v2_bet['line']:g} "
+                                    f"@ {v2_bet['odds']:.2f} | "
+                                    f"Pwin={v2_bet['win']*100:.1f}% "
+                                    f"Ppush={v2_bet['push']*100:.1f}% "
+                                    f"EV={v2_bet['ev']*100:+.1f}%",
+                                    flush=True,
+                                )
+                            else:
+                                print(
+                                    f"🧪 V2 SHADOW | {m['match']} | "
+                                    f"рынков={len(v2_markets)} | value-ставки нет",
+                                    flush=True,
+                                )
+                    except Exception as v2_error:
+                        print(f"⚠️ V2 SHADOW {m['match']}: {v2_error}", flush=True)
+
                 gid = m["gid"]
                 if gid in predictions:
                     continue
@@ -870,7 +979,8 @@ def monitor():
                 try:
                     odds = xbet_get_odds_for_bet(
                         m["team1"], m["team2"],
-                        bet["bet_type"], bet.get("line")
+                        bet["bet_type"], bet.get("line"),
+                        league_name=m["league"], start_dt=m["start_dt"]
                     )
                 except Exception as e:
                     print(f"   ⚠️ 1xBet odds: {e}", flush=True)
