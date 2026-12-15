@@ -102,9 +102,12 @@ def _shrink(value: float | None, sample_size: int, prior: float,
     return (value * sample_size + prior * prior_strength) / (sample_size + prior_strength)
 
 
-def _team_games(matches: list[dict], team_id: str, venue: str | None = None) -> list[dict]:
+def _team_games(matches: list[dict], team_id: str, venue: str | None = None,
+                league: str | None = None) -> list[dict]:
     result = []
     for row in matches:
+        if league and row.get("league") != league:
+            continue
         if venue == "home" and row["home_id"] != team_id:
             continue
         if venue == "away" and row["away_id"] != team_id:
@@ -141,10 +144,10 @@ def estimate_total_distribution(home_id: str, away_id: str, matches: list[dict],
         sum(m["total"] for m in league_matches) / len(league_matches) / 2.0
     )
 
-    home_all = _team_games(matches, str(home_id))
-    away_all = _team_games(matches, str(away_id))
-    home_venue = _team_games(matches, str(home_id), "home")
-    away_venue = _team_games(matches, str(away_id), "away")
+    home_all = _team_games(matches, str(home_id), league=league)
+    away_all = _team_games(matches, str(away_id), league=league)
+    home_venue = _team_games(matches, str(home_id), "home", league)
+    away_venue = _team_games(matches, str(away_id), "away", league)
     if len(home_all) < 3 or len(away_all) < 3:
         raise ValueError("Недостаточно матчей одной или обеих команд (минимум 3)")
 
