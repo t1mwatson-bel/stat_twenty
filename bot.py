@@ -328,6 +328,7 @@ def xbet_find_game_by_teams(team1, team2, league_name=None, start_dt=None):
         if not team_match:
             continue
 
+        league_match = False
         if target_league:
             liga = g.get("liga") or {}
             league_candidates = [
@@ -335,13 +336,10 @@ def xbet_find_game_by_teams(team1, team2, league_name=None, start_dt=None):
                 ruscore_normalize_team(liga.get("nameEng", "")),
             ]
             league_candidates = [x for x in league_candidates if x]
-            # При заданной лиге отсутствие лиги в 1xBet — не повод
-            # принимать потенциально чужой матч.
-            if not league_candidates or not any(
+            league_match = any(
                 target_league == x or target_league in x or x in target_league
                 for x in league_candidates
-            ):
-                continue
+            )
 
         time_delta = 0.0
         if target_ts is not None:
@@ -359,12 +357,20 @@ def xbet_find_game_by_teams(team1, team2, league_name=None, start_dt=None):
             if time_delta > 12 * 60 * 60:
                 continue
 
-        candidates.append((time_delta, g))
+        candidates.append((0 if league_match or not target_league else 1, time_delta, g))
 
     if not candidates:
         return None
-    candidates.sort(key=lambda item: item[0])
-    return candidates[0][1]
+
+    # Названия лиг у Ruscore и 1xBet иногда различаются по языку.
+    # При несовпадении названий принимаем матч только если пара команд
+    # и время дают ровно один вариант; при неоднозначности отказываемся.
+    if target_league and not any(item[0] == 0 for item in candidates):
+        if len(candidates) != 1:
+            return None
+
+    candidates.sort(key=lambda item: (item[0], item[1]))
+    return candidates[0][2]
 
 
 def xbet_get_odds_for_bet(match_team1, match_team2, bet_type, line=None,
