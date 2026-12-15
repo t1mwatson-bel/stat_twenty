@@ -325,6 +325,106 @@ def xbet_extract_total(game, line, side="over"):
     return None
 
 
+def xbet_find_game_by_teams(team1, team2, league_name=None, start_dt=None):
+    """Сопоставляет матч Ruscore с событием из отдельных прематч-фидов 1xBet."""
+    games = xbet_get_games()
+    if not games:
+        return None
+
+    target_league = ruscore_normalize_team(league_name) if league_name else ""
+    target_ts = start_dt.timestamp() if start_dt is not None else None
+    candidates = []
+    closest = []
+
+    for game in games:
+        if not isinstance(game, dict):
+            continue
+        o1 = game.get("opponent1") or {}
+        o2 = game.get("opponent2") or {}
+        names1 = [o1.get("fullName", ""), o1.get("fullNameEng", "")]
+        names2 = [o2.get("fullName", ""), o2.get("fullNameEng", "")]
+        pair_score, score1, score2 = team_pair_match_score(team1, team2, names1, names2)
+
+        raw_ts = game.get("startTs")
+        if raw_ts is None:
+            raw_ts = (game.get("matchInfo") or {}).get("startTs")
+        time_delta = None
+        if target_ts is not None:
+            try:
+                game_ts = float(raw_ts)
+                if game_ts > 10_000_000_000:
+                    game_ts /= 1000
+                time_delta = abs(game_ts - target_ts)
+            except (TypeError, ValueError):
+                continue
+            if time_delta > 12 * 60 * 60:
+                continue
+
+        liga = game.get("liga") or {}
+        league_values = [
+            ruscore_normalize_team(liga.get("name", "")),
+            ruscore_normalize_team(liga.get("nameEng", "")),
+        ]
+        league_values = [value for value in league_values if value]
+        league_match = bool(
+            not target_league or any(
+                target_league == value or target_league in value or value in target_league
+                for value in league_values
+            )
+        )
+
+        closest.append((pair_score, score1, score2, time_delta, game))
+        if score1 < 0.80 or score2 < 0.80:
+            continue
+        candidates.append((not league_match, -min(score1, score2), time_delta or 0, game))
+
+    if not candidates:
+        closest.sort(key=lambda item: (-min(item[1], item[2]), item[3] or 0))
+        if closest:
+            best = closest[0]
+            best_game = best[4]
+            best_o1 = best_game.get("opponent1") or {}
+            best_o2 = best_game.get("opponent2") or {}
+            message = (
+                f"   🔎 1xBet match not found: {team1} / {team2}; "
+                f"closest={best_o1.get('fullName') or best_o1.get('fullNameEng')} / "
+                f"{best_o2.get('fullName') or best_o2.get('fullNameEng')}; "
+                f"name_scores={best[1]:.2f}/{best[2]:.2f}"
+            )
+            if best[3] is not None:
+                message += f"; time_delta_min={best[3] / 60:.0f}"
+            print(message, flush=True)
+        else:
+            print(f"   🔎 1xBet match not found: {team1} / {team2}; feed is empty", flush=True)
+        return None
+
+    candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+    if len(candidates) > 1:
+        first, second = candidates[0], candidates[1]
+        if first[0] == second[0] and abs(first[1] - second[1]) < 0.015:
+            if first[2] == 0 or second[2] == 0 or abs(first[2] - second[2]) < 300:
+                print(
+                    f"   ⚠️ 1xBet match ambiguous: {team1} / {team2}; "
+                    f"candidates={len(candidates)}",
+                    flush=True,
+                )
+                return None
+    return candidates[0][3]
+
+
+def xbet_get_odds_for_bet(match_team1, match_team2, bet_type, line=None,
+                          league_name=None, start_dt=None):
+    game = xbet_find_game_by_teams(
+        match_team1, match_team2, league_name=league_name, start_dt=start_dt
+    )
+    if not game:
+        return None
+    if bet_type == "total":
+        # Текущая модель выбирает ТБ: expected_total должен быть выше выбранной линии.
+        return xbet_extract_total(game, line, side="over")
+    return None
+
+
 # =====================================================================
 # ИНДЕКСЫ
 # =====================================================================
