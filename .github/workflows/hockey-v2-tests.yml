@@ -14,7 +14,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install runtime dependencies
+        run: python -m pip install -r requirements.txt
       - name: Compile Python sources
         run: python -m compileall -q .
+      - name: Import bot with original environment variable names
+        env:
+          BOT_TOKEN: ci-placeholder
+          CHAT_ID_21: ci-placeholder
+        run: python -c "import bot; print('bot import OK')"
       - name: Run research tests
         run: python -m unittest -v test_hockey_v2_research.py
