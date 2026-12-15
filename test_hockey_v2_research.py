@@ -110,8 +110,8 @@ class HockeyTotalsResearchTests(unittest.TestCase):
     def test_three_quarter_line_splits_stake(self):
         result = settlement_probabilities(dist_at(6), 5.75, "over")
         self.assertAlmostEqual(result["push"], 0.5)
-        self.assertAlmostEqual(result["lose"], 0.5)
-        self.assertAlmostEqual(result["win"], 0.0)
+        self.assertAlmostEqual(result["win"], 0.5)
+        self.assertAlmostEqual(result["lose"], 0.0)
 
     def test_alternative_group_99_totals(self):
         game = {
