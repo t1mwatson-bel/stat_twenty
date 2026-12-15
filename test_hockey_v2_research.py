@@ -1,0 +1,88 @@
+import unittest
+
+from hockey_v2_research import (
+    estimate_total_distribution,
+    extract_total_markets,
+    evaluate_market,
+    select_value_bet,
+    settlement_probabilities,
+)
+
+
+def dist_at(goal_count, mass=1.0):
+    values = [0.0] * 12
+    values[goal_count] = mass
+    return values
+
+
+class HockeyTotalsResearchTests(unittest.TestCase):
+    def test_integer_line_has_push(self):
+        result = settlement_probabilities(dist_at(5), 5.0, "over")
+        self.assertEqual(result, {"win": 0.0, "push": 1.0, "lose": 0.0})
+
+    def test_quarter_line_splits_stake(self):
+        result = settlement_probabilities(dist_at(5), 5.25, "over")
+        self.assertAlmostEqual(result["push"], 0.5)
+        self.assertAlmostEqual(result["lose"], 0.5)
+        self.assertAlmostEqual(result["win"], 0.0)
+
+    def test_quarter_line_under_splits_stake(self):
+        result = settlement_probabilities(dist_at(5), 5.25, "under")
+        self.assertAlmostEqual(result["push"], 0.5)
+        self.assertAlmostEqual(result["win"], 0.5)
+        self.assertAlmostEqual(result["lose"], 0.0)
+
+    def test_half_line_has_no_push(self):
+        result = settlement_probabilities(dist_at(5), 5.5, "over")
+        self.assertEqual(result["lose"], 1.0)
+        self.assertEqual(result["push"], 0.0)
+
+    def test_distribution_is_normalized(self):
+        matches = []
+        for i in range(12):
+            matches.append({
+                "date": None, "league": "NHL",
+                "home_id": "A", "away_id": "B",
+                "home_goals": 2 + i % 3, "away_goals": 1 + i % 4,
+                "total": 3 + i % 3 + i % 4,
+            })
+            matches.append({
+                "date": None, "league": "NHL",
+                "home_id": "B", "away_id": "A",
+                "home_goals": 2 + i % 4, "away_goals": 1 + i % 3,
+                "total": 3 + i % 4 + i % 3,
+            })
+        result = estimate_total_distribution("A", "B", matches)
+        self.assertAlmostEqual(sum(result["probabilities"]), 1.0, places=8)
+        self.assertIn(result["family"], ("poisson", "negative_binomial"))
+
+    def test_market_parser_reads_over_and_under(self):
+        game = {
+            "centralBlockEventGroups": [{
+                "groupId": 17,
+                "events": [[
+                    {"type": 9, "parameter": 5.5, "cf": 1.70},
+                    {"type": 10, "parameter": 5.5, "cf": 2.20},
+                    {"type": 9, "parameter": 6.5, "cf": 2.10},
+                ]]
+            }]
+        }
+        self.assertEqual(extract_total_markets(game), [
+            {"line": 5.5, "over": 1.7, "under": 2.2},
+            {"line": 6.5, "over": 2.1},
+        ])
+
+    def test_value_bet_uses_real_market_odds(self):
+        result = evaluate_market(dist_at(6), 5.5, "over", 2.0)
+        self.assertAlmostEqual(result["ev"], 1.0)
+        selected = select_value_bet(
+            dist_at(6), [{"line": 5.5, "over": 2.0}], min_ev=0.03
+        )
+        self.assertEqual(selected["side"], "over")
+
+    def test_no_odds_means_no_recommendation(self):
+        self.assertIsNone(select_value_bet(dist_at(6), [{"line": 5.5}], 0.0))
+
+
+if __name__ == "__main__":
+    unittest.main()
