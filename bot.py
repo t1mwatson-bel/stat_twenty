@@ -293,7 +293,8 @@ def xbet_extract_total(game, line):
     return None
 
 
-def xbet_find_game_by_teams(team1, team2):
+def xbet_find_game_by_teams(team1, team2, league_name=None, start_dt=None):
+    """Ищет матч по паре команд, а при наличии — дополнительно по лиге и времени."""
     games = xbet_get_games()
     if not games:
         return None
@@ -303,6 +304,10 @@ def xbet_find_game_by_teams(team1, team2):
     if not n1 or not n2:
         return None
 
+    target_league = ruscore_normalize_team(league_name) if league_name else ""
+    target_ts = start_dt.timestamp() if start_dt is not None else None
+    candidates = []
+
     for g in games:
         if not isinstance(g, dict):
             continue
@@ -310,21 +315,53 @@ def xbet_find_game_by_teams(team1, team2):
         o2_data = g.get("opponent2") or {}
         candidates1 = [o1_data.get("fullName", ""), o1_data.get("fullNameEng", "")]
         candidates2 = [o2_data.get("fullName", ""), o2_data.get("fullNameEng", "")]
+        team_match = False
         for o1 in candidates1:
             for o2 in candidates2:
                 gn1 = ruscore_normalize_team(o1)
                 gn2 = ruscore_normalize_team(o2)
-                if not gn1 or not gn2:
-                    continue
                 if (gn1 == n1 and gn2 == n2) or (gn1 == n2 and gn2 == n1):
-                    return g
-                f1 = n1.split()[0] if n1.split() else ""
-                f2 = n2.split()[0] if n2.split() else ""
-                gf1 = gn1.split()[0] if gn1.split() else ""
-                gf2 = gn2.split()[0] if gn2.split() else ""
-                if len(f1) >= 4 and len(f2) >= 4 and f1 == gf1 and f2 == gf2:
-                    return g
-    return None
+                    team_match = True
+                    break
+            if team_match:
+                break
+        if not team_match:
+            continue
+
+        league_delta = 0
+        if target_league:
+            liga = g.get("liga") or {}
+            league_candidates = [
+                ruscore_normalize_team(liga.get("name", "")),
+                ruscore_normalize_team(liga.get("nameEng", "")),
+            ]
+            league_candidates = [x for x in league_candidates if x]
+            if league_candidates and not any(
+                target_league == x or target_league in x or x in target_league
+                for x in league_candidates
+            ):
+                continue
+
+        time_delta = float("inf")
+        if target_ts is not None:
+            raw_ts = g.get("startTs")
+            if raw_ts is None:
+                raw_ts = (g.get("matchInfo") or {}).get("startTs")
+            try:
+                game_ts = float(raw_ts)
+                if game_ts > 10_000_000_000:
+                    game_ts /= 1000
+                time_delta = abs(game_ts - target_ts)
+                if time_delta > 12 * 60 * 60:
+                    continue
+            except (TypeError, ValueError):
+                pass
+        candidates.append((time_delta, league_delta, g))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], item[1]))
+    return candidates[0][2]
 
 
 def xbet_get_odds_for_bet(match_team1, match_team2, bet_type, line=None):
@@ -879,7 +916,10 @@ def monitor():
                             v2_estimate = estimate_total_distribution(
                                 v2_id1, v2_id2, v2_history, league=m["league"]
                             )
-                            v2_game = xbet_find_game_by_teams(m["team1"], m["team2"])
+                            v2_game = xbet_find_game_by_teams(
+                                m["team1"], m["team2"],
+                                league_name=m["league"], start_dt=m["start_dt"]
+                            )
                             v2_markets = extract_total_markets(v2_game) if v2_game else []
                             v2_bet = select_value_bet(
                                 v2_estimate["probabilities"], v2_markets, min_ev=0.03
