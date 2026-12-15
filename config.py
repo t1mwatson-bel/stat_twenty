@@ -72,7 +72,6 @@ RUSCORE_HEADERS = {
 # =====================================================================
 
 XBET_URL = "https://1xlite-9737.pro/service-api/main-line-feed/v3/games1x2"
-XBET_LIVE_URL = "https://1xlite-9737.pro/service-api/main-live-feed/v3/games1x2"
 XBET_LEAGUE_IDS = {
     "NHL": 30619,
     "Czech": 1329569,
@@ -88,16 +87,6 @@ XBET_PARAMS = {
     "lng": "ru",
     "ref": 7,
     "selectedMs": "1.2,2.2,10.2",
-}
-XBET_LIVE_PARAMS = {
-    "cfView": 3,
-    "count": 40,
-    "fcountry": 1,
-    "gr": 415,
-    "grMode": 4,
-    "lng": "ru",
-    "ref": 7,
-    "selectedMs": "2.2",
 }
 XBET_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 YaBrowser/26.8.0.0 Safari/537.36",
