@@ -77,12 +77,6 @@ XBET_LEAGUE_IDS = {
     "Czech": 1329569,
     "Belarus": 1706943,
     "Slovakia": 26279,
-    "Germany_DEL": 104035,
-    "League_1617765": 1617765,
-    "League_96633": 96633,
-    "League_26465": 26465,
-    "League_26211": 26211,
-    "League_3116796": 3116796,
 }
 XBET_PARAMS = {
     "cfView": 3,
