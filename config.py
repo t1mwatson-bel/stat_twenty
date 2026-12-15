@@ -80,7 +80,7 @@ XBET_LEAGUE_IDS = {
 }
 XBET_PARAMS = {
     "cfView": 3,
-    "count": 250,
+    "count": 40,
     "fcountry": 1,
     "gr": 415,
     "grMode": 4,
