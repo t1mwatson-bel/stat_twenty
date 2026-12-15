@@ -1,0 +1,18 @@
+name: Hockey v2 research tests
+
+on:
+  push:
+    branches: [hockey-v2-research]
+  pull_request:
+    branches: [main]
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run research tests
+        run: python -m unittest -v test_hockey_v2_research.py
