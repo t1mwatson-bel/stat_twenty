@@ -235,40 +235,128 @@ def ruscore_normalize_team(name):
 # 1XBET — СБОР КЭФОВ
 # =====================================================================
 def xbet_get_games():
-    """Получает хоккейный фид одним запросом с исходными параметрами 1xBet."""
+    """Получает прематч- и live-хоккейные фиды 1xBet, объединяет без дублей."""
     now_ts = time.time()
     if xbet_odds_cache["ts"] and now_ts - xbet_odds_cache["ts"] < XBET_CACHE_SEC:
         return xbet_odds_cache["games"]
 
-    all_games = []
-    try:
-        r = requests.get(
-            XBET_URL,
-            params=dict(XBET_PARAMS),
-            headers=XBET_HEADERS,
-            timeout=15,
-        )
-        if r.status_code == 200:
-            data = r.json()
+    feeds = (
+        ("prematch", XBET_URL, XBET_PARAMS),
+        ("live", XBET_LIVE_URL, XBET_LIVE_PARAMS),
+    )
+    merged_games = []
+    feed_counts = {"prematch": 0, "live": 0}
+
+    for source, url, params in feeds:
+        try:
+            response = requests.get(
+                url,
+                params=dict(params),
+                headers=XBET_HEADERS,
+                timeout=15,
+            )
+            if response.status_code != 200:
+                print(f"   ⚠️ 1xBet {source}: HTTP {response.status_code}", flush=True)
+                continue
+
+            data = response.json()
+            incoming = []
             if isinstance(data, list):
-                all_games = [item for item in data if isinstance(item, dict)]
+                incoming = [item for item in data if isinstance(item, dict)]
             elif isinstance(data, dict):
-                # На случай, если API оборачивает список матчей в объект.
                 for key in ("games", "data", "events"):
                     candidate = data.get(key)
                     if isinstance(candidate, list):
-                        all_games = [item for item in candidate if isinstance(item, dict)]
+                        incoming = [item for item in candidate if isinstance(item, dict)]
                         break
-            print(f"   💰 1xBet хоккейный фид: {len(all_games)} матчей", flush=True)
-        else:
-            print(f"   ⚠️ 1xBet: HTTP {r.status_code}", flush=True)
-    except Exception as e:
-        print(f"   ⚠️ 1xBet: {e}", flush=True)
 
+            feed_counts[source] = len(incoming)
+            for original in incoming:
+                game = dict(original)
+                game["_xbet_source"] = source
+
+                # Сначала ищем точный ID, затем ту же пару команд с тем же стартом.
+                game_ids = {
+                    str(game.get("id") or ""),
+                    str(game.get("num") or ""),
+                    str((game.get("statisticInfo") or {}).get("gameId") or ""),
+                } - {""}
+                names = [
+                    (game.get("opponent1") or {}).get("fullName", ""),
+                    (game.get("opponent1") or {}).get("fullNameEng", ""),
+                ]
+                names2 = [
+                    (game.get("opponent2") or {}).get("fullName", ""),
+                    (game.get("opponent2") or {}).get("fullNameEng", ""),
+                ]
+                raw_ts = game.get("startTs")
+                if raw_ts is None:
+                    raw_ts = (game.get("matchInfo") or {}).get("startTs")
+                try:
+                    game_ts = float(raw_ts)
+                    if game_ts > 10_000_000_000:
+                        game_ts /= 1000
+                except (TypeError, ValueError):
+                    game_ts = None
+
+                duplicate_index = None
+                for index, existing in enumerate(merged_games):
+                    existing_ids = {
+                        str(existing.get("id") or ""),
+                        str(existing.get("num") or ""),
+                        str((existing.get("statisticInfo") or {}).get("gameId") or ""),
+                    } - {""}
+                    if game_ids and existing_ids and game_ids.intersection(existing_ids):
+                        duplicate_index = index
+                        break
+
+                    old1 = existing.get("opponent1") or {}
+                    old2 = existing.get("opponent2") or {}
+                    old_names1 = [old1.get("fullName", ""), old1.get("fullNameEng", "")]
+                    old_names2 = [old2.get("fullName", ""), old2.get("fullNameEng", "")]
+                    _, direct1, direct2 = team_pair_match_score(
+                        names[0] or names[1], names2[0] or names2[1],
+                        old_names1, old_names2
+                    )
+                    _, reverse1, reverse2 = team_pair_match_score(
+                        names[0] or names[1], names2[0] or names2[1],
+                        old_names2, old_names1
+                    )
+                    same_teams = max(min(direct1, direct2), min(reverse1, reverse2)) >= 0.98
+                    old_ts = existing.get("startTs")
+                    if old_ts is None:
+                        old_ts = (existing.get("matchInfo") or {}).get("startTs")
+                    try:
+                        old_ts = float(old_ts)
+                        if old_ts > 10_000_000_000:
+                            old_ts /= 1000
+                    except (TypeError, ValueError):
+                        old_ts = None
+                    same_start = (
+                        game_ts is not None and old_ts is not None
+                        and abs(game_ts - old_ts) <= 15 * 60
+                    )
+                    if same_teams and same_start:
+                        duplicate_index = index
+                        break
+
+                if duplicate_index is None:
+                    merged_games.append(game)
+                elif source == "live":
+                    # Для одинакового события live-котировки приоритетнее прематчевых.
+                    merged_games[duplicate_index] = game
+
+        except Exception as e:
+            print(f"   ⚠️ 1xBet {source}: {e}", flush=True)
+
+    print(
+        f"   💰 1xBet хоккей: прематч={feed_counts['prematch']}, "
+        f"LIVE={feed_counts['live']}, объединено={len(merged_games)} матчей",
+        flush=True,
+    )
     xbet_odds_cache["ts"] = now_ts
-    xbet_odds_cache["games"] = all_games
-    return all_games
-
+    xbet_odds_cache["games"] = merged_games
+    return merged_games
 
 def xbet_extract_total(game, line):
     if line is None:
