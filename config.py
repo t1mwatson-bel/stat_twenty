@@ -1,9 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Настройки хоккейного бота OLD.
-
-Сохраняем исходные имена переменных и поддерживаем дополнительные
-legacy-имена для ID Telegram-чата, чтобы конфиг не зависел от одного алиаса.
-"""
+"""Настройки хоккейного бота OLD. Используются имена переменных Bothost."""
 import os
 import pytz
 
@@ -12,20 +8,17 @@ import pytz
 # ENV — исходные имена переменных окружения
 # =====================================================================
 
-BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("BOT_TOKEN_PROGNOZ")
+BOT_TOKEN = os.getenv("BOT_TOKEN")
 
-# Имя переменной канала указано в README проекта.
-CHAT_ID = os.getenv("CHAT_ID_HOCKEY")
+# Фактические имена переменных, заданные на Bothost.
+CHAT_ID = os.getenv("CHAT_ID_FOOTBALL")
 CHANNEL_PROGNOZ = CHAT_ID
-CHANNEL_STATS = os.getenv("CHANNEL_STATS")
+CHANNEL_STATS = os.getenv("CHANNEL_STAT")
 
 if not BOT_TOKEN:
-    raise RuntimeError("Не задан BOT_TOKEN или BOT_TOKEN_PROGNOZ")
+    raise RuntimeError("Не задан BOT_TOKEN")
 if not CHAT_ID:
-    raise RuntimeError(
-        "Не найден ID Telegram-чата: проверь переменную CHAT_ID_21, "
-        "CHANNEL_PROGNOZ, CHAT_ID, CHANNEL_ID или TELEGRAM_CHAT_ID"
-    )
+    raise RuntimeError("Не задан CHAT_ID_FOOTBALL")
 
 
 # =====================================================================
