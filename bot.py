@@ -237,7 +237,7 @@ def ruscore_normalize_team(name):
 def xbet_get_games():
     """Получает хоккейный фид одним запросом с исходными параметрами 1xBet."""
     now_ts = time.time()
-    if xbet_odds_cache["games"] and now_ts - xbet_odds_cache["ts"] < XBET_CACHE_SEC:
+    if xbet_odds_cache["ts"] and now_ts - xbet_odds_cache["ts"] < XBET_CACHE_SEC:
         return xbet_odds_cache["games"]
 
     all_games = []
