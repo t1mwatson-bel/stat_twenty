@@ -235,25 +235,35 @@ def ruscore_normalize_team(name):
 # 1XBET — СБОР КЭФОВ
 # =====================================================================
 def xbet_get_games():
+    """Получает хоккейный фид одним запросом с исходными параметрами 1xBet."""
     now_ts = time.time()
     if xbet_odds_cache["games"] and now_ts - xbet_odds_cache["ts"] < XBET_CACHE_SEC:
         return xbet_odds_cache["games"]
 
     all_games = []
-    for league_name, lid in XBET_LEAGUE_IDS.items():
-        params = dict(XBET_PARAMS)
-        params["selectedMs"] = f"2.2.{lid}"
-        try:
-            r = requests.get(XBET_URL, params=params, headers=XBET_HEADERS, timeout=15)
-            if r.status_code == 200:
-                data = r.json()
-                if isinstance(data, list):
-                    all_games.extend(data)
-                    print(f"   💰 1xBet {league_name}: {len(data)} матчей", flush=True)
-            else:
-                print(f"   ⚠️ 1xBet {league_name}: {r.status_code}", flush=True)
-        except Exception as e:
-            print(f"   ⚠️ 1xBet {league_name}: {e}", flush=True)
+    try:
+        r = requests.get(
+            XBET_URL,
+            params=dict(XBET_PARAMS),
+            headers=XBET_HEADERS,
+            timeout=15,
+        )
+        if r.status_code == 200:
+            data = r.json()
+            if isinstance(data, list):
+                all_games = [item for item in data if isinstance(item, dict)]
+            elif isinstance(data, dict):
+                # На случай, если API оборачивает список матчей в объект.
+                for key in ("games", "data", "events"):
+                    candidate = data.get(key)
+                    if isinstance(candidate, list):
+                        all_games = [item for item in candidate if isinstance(item, dict)]
+                        break
+            print(f"   💰 1xBet хоккейный фид: {len(all_games)} матчей", flush=True)
+        else:
+            print(f"   ⚠️ 1xBet: HTTP {r.status_code}", flush=True)
+    except Exception as e:
+        print(f"   ⚠️ 1xBet: {e}", flush=True)
 
     xbet_odds_cache["ts"] = now_ts
     xbet_odds_cache["games"] = all_games
