@@ -498,9 +498,7 @@ def get_h2h_rows(id1, id2, h2h_index, count):
 
 # Анализ матча и выбор прогноза находятся в model.py
 from model import analyze, decide_bet, train_from_events
-from hockey_v2_research import (normalize_finished_matches, estimate_total_distribution,
-                                extract_total_markets, select_value_bet,
-                                team_pair_match_score)
+from hockey_v2_research import team_pair_match_score
 
 # =====================================================================
 # ФОРМАТЫ
@@ -932,9 +930,6 @@ def monitor():
             name_index = build_name_index(history_events)
 
             new_preds = 0
-            v2_history = normalize_finished_matches(
-                history_events, date_parser=ruscore_get_datetime
-            )
             for m in matches:
                 gid = m["gid"]
                 if gid in predictions:
