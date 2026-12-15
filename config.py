@@ -1,15 +1,43 @@
 # -*- coding: utf-8 -*-
-"""Настройки хоккейного бота OLD. Имена переменных сохранены."""
+"""Настройки хоккейного бота OLD.
+
+Названия переменных окружения сохранены по исходному config.py:
+BOT_TOKEN / BOT_TOKEN_PROGNOZ, CHAT_ID_21 / CHANNEL_PROGNOZ,
+CHANNEL_STATS и STATS_SITE_URL. Новые алиасы для секретов не вводятся.
+"""
 import os
 import pytz
 
-BOT_TOKEN = os.getenv('BOT_TOKEN') or os.getenv('BOT_TOKEN_PROGNOZ')
-CHAT_ID = os.getenv('CHAT_ID_HOCKEY') or os.getenv('CHAT_ID_FOOTBALL') or os.getenv('CHAT_ID')
-if not BOT_TOKEN or not CHAT_ID:
-    raise RuntimeError("Задайте BOT_TOKEN (или BOT_TOKEN_PROGNOZ) и CHAT_ID_HOCKEY (или CHAT_ID)")
 
-MOSCOW_TZ = pytz.timezone('Europe/Moscow')
+# =====================================================================
+# ENV — исходные имена переменных окружения
+# =====================================================================
+
+BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("BOT_TOKEN_PROGNOZ")
+
+# В bot.py используется CHAT_ID. Берём его из тех же исходных env-имён,
+# которые были в оригинальном config.py; нового CHAT_ID_* не добавляем.
+CHANNEL_PROGNOZ = os.getenv("CHAT_ID_21") or os.getenv("CHANNEL_PROGNOZ")
+CHAT_ID = CHANNEL_PROGNOZ
+CHANNEL_STATS = os.getenv("CHANNEL_STATS")
+
+if not BOT_TOKEN:
+    raise RuntimeError("Не задан BOT_TOKEN или BOT_TOKEN_PROGNOZ")
+if not CHAT_ID:
+    raise RuntimeError("Не задан CHAT_ID_21 или CHANNEL_PROGNOZ")
+
+
+# =====================================================================
+# TIME / DASHBOARD
+# =====================================================================
+
+MOSCOW_TZ = pytz.timezone("Europe/Moscow")
 STATS_SITE_URL = os.getenv("STATS_SITE_URL") or "https://bot-1787342419-7555-timwatgrz.bothost.tech"
+
+
+# =====================================================================
+# LEAGUES
+# =====================================================================
 
 LEAGUE_KEYWORDS = [
     "Беларусь", "Экстралига",
@@ -24,7 +52,11 @@ LEAGUE_KEYWORDS = [
     "Норвегия", "Дания", "Франция", "Великобритания",
 ]
 
-# Ruscore
+
+# =====================================================================
+# RUSCORE
+# =====================================================================
+
 RUSCORE_URL = "https://api-statistics.ruscore.ru/v1/events"
 RUSCORE_APP_ID = "ruscore"
 RUSCORE_API_KEY = os.getenv("RUSCORE_API_KEY", "")
@@ -32,8 +64,19 @@ RUSCORE_SPORT = 5
 RUSCORE_TIMEOUT = 15
 RUSCORE_HISTORY_DAYS = 30
 RUSCORE_CACHE_SEC = 3600
+RUSCORE_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 YaBrowser/26.8.0.0 Safari/537.36",
+    "Accept": "*/*",
+    "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Origin": "https://ruscore.ru",
+    "Referer": "https://ruscore.ru/",
+}
 
-# 1xBet
+
+# =====================================================================
+# 1XBET
+# =====================================================================
+
 XBET_URL = "https://1xlite-9737.pro/service-api/main-line-feed/v3/games1x2"
 XBET_LEAGUE_IDS = {
     "NHL": 30619,
@@ -42,8 +85,13 @@ XBET_LEAGUE_IDS = {
     "Slovakia": 26279,
 }
 XBET_PARAMS = {
-    "cfView": 3, "count": 40, "fcountry": 1,
-    "gr": 415, "grMode": 4, "lng": "ru", "ref": 7,
+    "cfView": 3,
+    "count": 40,
+    "fcountry": 1,
+    "gr": 415,
+    "grMode": 4,
+    "lng": "ru",
+    "ref": 7,
     "selectedMs": "1.2,2.2,10.2",
 }
 XBET_HEADERS = {
@@ -57,7 +105,11 @@ XBET_HEADERS = {
 }
 XBET_CACHE_SEC = 240
 
-# Logic
+
+# =====================================================================
+# BOT LOGIC
+# =====================================================================
+
 HISTORY_COUNT = 10
 H2H_COUNT = 10
 PERIOD_THRESHOLD = 0.70
@@ -71,20 +123,25 @@ UPDATE_INTERVAL = 300
 SLEEP_START = 1
 SLEEP_END = 12
 
-# Files — keep the established names and paths.
+
+# =====================================================================
+# DATA FILES — существующие имена файлов сохранены
+# =====================================================================
+
 PREDICTIONS_FILE = "predictions.json"
 STATS_FILE = "stats.json"
 REPORT_FILE = "report.txt"
 STATE_FILE = "state.json"
 
-RUSCORE_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 YaBrowser/26.8.0.0 Safari/537.36",
-    "Accept": "*/*",
-    "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
-    "Origin": "https://ruscore.ru",
-    "Referer": "https://ruscore.ru/",
-}
-print("✅ Настройки загружены", flush=True)
 
-# New totals model runs in shadow mode; it never sends Telegram predictions.
-HOCKEY_V2_SHADOW = os.getenv('HOCKEY_V2_SHADOW', '1').strip().lower() not in ('0', 'false', 'no', 'off')
+# =====================================================================
+# RESEARCH MODEL
+# =====================================================================
+
+# По умолчанию включён только расчёт в логах; Telegram и основная статистика
+# этим модулем не изменяются. Флаг можно выключить через HOCKEY_V2_SHADOW=0.
+HOCKEY_V2_SHADOW = os.getenv("HOCKEY_V2_SHADOW", "1").strip().lower() not in (
+    "0", "false", "no", "off"
+)
+
+print("✅ Настройки хоккейного бота загружены", flush=True)
