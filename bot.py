@@ -936,51 +936,6 @@ def monitor():
                 history_events, date_parser=ruscore_get_datetime
             )
             for m in matches:
-                # Исследовательская модель работает только в shadow-режиме:
-                # считает ТБ/ТМ по реальным котировкам, но не отправляет прогнозы.
-                if HOCKEY_V2_SHADOW:
-                    try:
-                        v2_id1, _ = find_team(m["team1"], name_index)
-                        v2_id2, _ = find_team(m["team2"], name_index)
-                        if not v2_history:
-                            print(f"🧪 V2 SHADOW | {m['match']} | история не нормализована", flush=True)
-                        elif not v2_id1 or not v2_id2:
-                            print(
-                                f"🧪 V2 SHADOW | {m['match']} | "
-                                f"не сопоставлены команды: {m['team1']} / {m['team2']}",
-                                flush=True,
-                            )
-                        else:
-                            v2_estimate = estimate_total_distribution(
-                                v2_id1, v2_id2, v2_history, league=m["league"]
-                            )
-                            v2_game = xbet_find_game_by_teams(
-                                m["team1"], m["team2"],
-                                league_name=m["league"], start_dt=m["start_dt"]
-                            )
-                            v2_markets = extract_total_markets(v2_game) if v2_game else []
-                            v2_bet = select_value_bet(
-                                v2_estimate["probabilities"], v2_markets, min_ev=0.03
-                            )
-                            if v2_bet:
-                                print(
-                                    f"🧪 V2 SHADOW | {m['match']} | "
-                                    f"{v2_bet['side'].upper()} {v2_bet['line']:g} "
-                                    f"@ {v2_bet['odds']:.2f} | "
-                                    f"Pwin={v2_bet['win']*100:.1f}% "
-                                    f"Ppush={v2_bet['push']*100:.1f}% "
-                                    f"EV={v2_bet['ev']*100:+.1f}%",
-                                    flush=True,
-                                )
-                            else:
-                                print(
-                                    f"🧪 V2 SHADOW | {m['match']} | "
-                                    f"рынков={len(v2_markets)} | value-ставки нет",
-                                    flush=True,
-                                )
-                    except Exception as v2_error:
-                        print(f"⚠️ V2 SHADOW {m['match']}: {v2_error}", flush=True)
-
                 gid = m["gid"]
                 if gid in predictions:
                     continue
@@ -1030,7 +985,13 @@ def monitor():
                     bet_desc = f"Гол в каждом периоде {bet['confidence']:.0f}%"
                 else:
                     bet_desc = f"ТБ {bet['line']} ({bet['confidence']:.0f}%)"
-                odds_str = f" | кэф {odds}" if odds else ""
+                if bet["bet_type"] == "total":
+                    odds_str = (
+                        f" | кэф ТБ {bet['line']}: {odds}"
+                        if odds else f" | кэф ТБ {bet['line']}: не найден"
+                    )
+                else:
+                    odds_str = f" | кэф не найден" if odds is None else f" | кэф {odds}"
                 print(f"   📝 {m['match']} | {bet_desc}{odds_str}", flush=True)
 
             if new_preds:
