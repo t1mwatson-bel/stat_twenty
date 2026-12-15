@@ -85,3 +85,6 @@ RUSCORE_HEADERS = {
     "Referer": "https://ruscore.ru/",
 }
 print("✅ Настройки загружены", flush=True)
+
+# New totals model runs in shadow mode; it never sends Telegram predictions.
+HOCKEY_V2_SHADOW = os.getenv('HOCKEY_V2_SHADOW', '1').strip().lower() not in ('0', 'false', 'no', 'off')
