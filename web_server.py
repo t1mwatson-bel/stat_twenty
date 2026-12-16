@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Отдельный веб-сервер панели статистики."""
 import os, json
-from flask import Flask, jsonify
+from flask import Flask, jsonify, send_from_directory
 # =====================================================================
 # ВЕБ-ПАНЕЛЬ (Flask)
 # =====================================================================
@@ -281,6 +281,13 @@ def web_api_stats():
         "recent": stats_web[-30:][::-1],
         "config": {"flat_bet": FLAT_BET, "start_bank": START_BANK},
     })
+
+
+
+@web_app.route("/katya")
+def katya_new_year_page():
+    site_dir = os.path.join(os.path.dirname(__file__), "site", "katya")
+    return send_from_directory(site_dir, "index.html")
 
 
 def run_web_panel():
