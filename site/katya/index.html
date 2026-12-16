@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#071426">
+<title>Для Кати ❤️</title>
+<style>
+:root{color-scheme:dark;--gold:#f8d995;--cream:#fff5e3}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;font-family:Georgia,'Times New Roman',serif;background:#061326;color:var(--cream)}
+body{overflow-x:hidden}
+.scene{position:relative;min-height:100svh;isolation:isolate;display:grid;place-items:center;padding:26px 18px;background:radial-gradient(ellipse at 50% 70%,#1d4260 0,#0b2038 42%,#050d1c 100%);overflow:hidden}
+.scene:before{content:"";position:absolute;inset:0;z-index:-3;background:linear-gradient(180deg,rgba(3,10,23,.12),rgba(3,10,23,.55)),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 800'%3E%3Cdefs%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop stop-color='%2309162b'/%3E%3Cstop offset='1' stop-color='%231c3d56'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='1200' height='800' fill='url(%23g)'/%3E%3Cpath d='M0 560L140 300 260 560 390 250 530 570 680 280 820 570 960 260 1100 560 1200 390V800H0Z' fill='%23091b2b'/%3E%3Cpath d='M0 660Q250 570 480 670T950 650T1200 630V800H0Z' fill='%23dce8ee' opacity='.12'/%3E%3C/svg%3E") center/cover}
+.glow{position:absolute;width:min(78vw,680px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(255,199,112,.14),transparent 68%);filter:blur(8px);z-index:-2;animation:breathe 6s ease-in-out infinite}
+.card{width:min(760px,100%);padding:clamp(28px,6vw,58px);border:1px solid rgba(248,217,149,.35);border-radius:26px;background:linear-gradient(145deg,rgba(10,28,48,.84),rgba(5,15,29,.76));box-shadow:0 24px 90px #0009,inset 0 0 40px #d5a74c0c;backdrop-filter:blur(12px);text-align:center;position:relative}
+.ornament{font-size:clamp(32px,7vw,54px);filter:drop-shadow(0 0 16px #f7d58c88);margin-bottom:14px}
+.kicker{letter-spacing:.28em;text-transform:uppercase;font:11px/1.6 Arial,sans-serif;color:#e8c986}
+h1{font-size:clamp(36px,8vw,66px);font-weight:400;line-height:1.08;margin:14px 0;color:#fff4dc;text-shadow:0 0 28px #f3cf8b45}
+.sub{font-size:clamp(16px,3vw,20px);line-height:1.7;color:#e1d7c4;max-width:540px;margin:0 auto 28px}
+button{border:1px solid #f8d995;background:linear-gradient(135deg,#f6dfa9,#c79a51);color:#182234;padding:15px 32px;border-radius:999px;font:600 15px Arial,sans-serif;letter-spacing:.04em;cursor:pointer;box-shadow:0 8px 30px #d7ad5a44;transition:transform .25s,box-shadow .25s}
+button:hover{transform:translateY(-2px);box-shadow:0 12px 36px #d7ad5a66}
+.hidden{display:none!important}
+.message{text-align:left;max-width:650px;margin:0 auto;font-size:clamp(16px,2.4vw,19px);line-height:1.9;color:#f4ead8;white-space:pre-wrap}
+.message p{margin:0 0 1.25em}
+.signature{margin-top:30px;text-align:center;color:var(--gold);font-size:24px}
+.footer{margin-top:24px;color:#b9c5d0;font:11px Arial,sans-serif;letter-spacing:.12em}
+#snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
+.twinkle{position:absolute;color:#fff4d5;text-shadow:0 0 12px white;animation:twinkle 3s ease-in-out infinite}
+.t1{top:12%;left:12%}.t2{top:20%;right:13%;animation-delay:1s}.t3{bottom:15%;right:10%;animation-delay:1.8s}
+@keyframes breathe{50%{transform:scale(1.12);opacity:.7}}
+@keyframes twinkle{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1.2)}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="snow" aria-hidden="true"></canvas>
+<main class="scene">
+<div class="glow"></div><span class="twinkle t1">✧</span><span class="twinkle t2">✦</span><span class="twinkle t3">✧</span>
+<section class="card" id="cover">
+<div class="ornament">❄️ ❤️ ❄️</div>
+<div class="kicker">маленькая зимняя история</div>
+<h1>Для Кати</h1>
+<p class="sub">В эту волшебную зимнюю ночь для тебя приготовлено кое-что особенное…</p>
+<button id="open">Открыть ❤️</button>
+<div class="footer">С ТЕПЛОМ И НЕЖНОСТЬЮ</div>
+</section>
+<section class="card hidden" id="letter">
+<div class="ornament">✨ ❄️ ✨</div>
+<div class="kicker">только для тебя</div>
+<h1>С Новым годом, Катя!</h1>
+<div class="message" id="message"><p>Здесь появится твой окончательный текст — слово в слово, без изменений.</p></div>
+<div class="signature">❤️</div>
+<div class="footer">ПУСТЬ СБУДЕТСЯ САМОЕ ВАЖНОЕ</div>
+</section>
+</main>
+<script>
+(()=>{const c=document.getElementById('snow'),x=c.getContext('2d');let w,h,flakes=[];const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function resize(){w=c.width=innerWidth*devicePixelRatio;h=c.height=innerHeight*devicePixelRatio;c.style.width=innerWidth+'px';c.style.height=innerHeight+'px';flakes=Array.from({length:Math.min(180,Math.floor(innerWidth/5))},()=>({x:Math.random()*w,y:Math.random()*h,r:(Math.random()*2.5+.6)*devicePixelRatio,v:Math.random()*1.1+.35,s:(Math.random()-.5)*.55,a:Math.random()*.65+.2,phase:Math.random()*6.28}))}
+function draw(){x.clearRect(0,0,w,h);for(const f of flakes){f.y+=f.v*devicePixelRatio;f.x+=Math.sin(f.phase+=.008)*f.s*devicePixelRatio;if(f.y>h+8){f.y=-8;f.x=Math.random()*w}if(f.x<0)f.x=w;if(f.x>w)f.x=0;x.beginPath();x.arc(f.x,f.y,f.r,0,Math.PI*2);x.fillStyle='rgba(255,250,239,'+f.a+')';x.shadowBlur=f.r*3;x.shadowColor='#dceeff';x.fill()}if(!reduced)requestAnimationFrame(draw)}
+resize();draw();addEventListener('resize',resize);
+document.getElementById('open').addEventListener('click',()=>{document.getElementById('cover').classList.add('hidden');document.getElementById('letter').classList.remove('hidden');});
+})();
+</script>
+</body></html>
