@@ -896,6 +896,25 @@ def check_results():
     if checked:
         save_json(PREDICTIONS_FILE, predictions)
         save_report()
+    return events
+
+
+_lab_history_ts = None
+
+
+def update_lab(events):
+    global _lab_history_ts
+    try:
+        from hockey_lab import tick
+        cached = ruscore_history_cache
+        history = cached["events"] if cached["ts"] != _lab_history_ts else []
+        count, ready = tick(events, history, datetime.now(MOSCOW_TZ), ruscore_get_datetime,
+                            ruscore_is_finished, LEAGUE_KEYWORDS, (SEND_BEFORE_MIN, SEND_BEFORE_MAX))
+        _lab_history_ts = cached["ts"]
+        print(f"🧪 Лаборатория | в окне {count} | с историей {ready}", flush=True)
+    except Exception as exc:
+        print(f"⚠️ Лаборатория хоккея: {exc}", flush=True)
+
 
 # =====================================================================
 # ЦИКЛ
@@ -916,13 +935,14 @@ def monitor():
                 send_telegram(build_stats_short())
         save_json(STATE_FILE, state)
 
-    check_results()
+    lab_events = check_results()
 
     matches = get_today_matches()
     print(f"   📋 Матчей в лигах: {len(matches)}", flush=True)
 
+    history_events = ruscore_get_history() if matches else []
+    update_lab(lab_events)
     if matches:
-        history_events = ruscore_get_history()
         if history_events:
             train_from_events(history_events)
             history = build_team_history(history_events)

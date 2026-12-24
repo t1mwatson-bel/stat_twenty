@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Отдельный веб-сервер панели статистики."""
 import os, json
-from flask import Flask, jsonify
+from flask import Flask, jsonify, render_template, request
 # =====================================================================
 # ВЕБ-ПАНЕЛЬ (Flask)
 # =====================================================================
@@ -201,6 +201,9 @@ tr:hover td { background: #1f252d; }
 </head>
 <body>
 <div class="container">
+    <nav style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:20px;font-size:15px">
+        <b>Статистика</b><a href="/lab" style="color:#67e8d1">Лаборатория стратегий →</a>
+    </nav>
     <h1>🏒 Статистика хоккейного бота</h1>
     <div class="subtitle">Флэт-ставка <span id="flat"></span>₽ на событие</div>
     <div class="cards" id="cards"></div>
@@ -267,6 +270,17 @@ setInterval(load, 60000);
 @web_app.route("/")
 def web_index():
     return INDEX_HTML
+
+
+@web_app.get("/lab")
+def lab_page():
+    import hockey_lab
+    try:
+        data = hockey_lab.dashboard(request.args)
+    except (OSError, hockey_lab.sqlite3.Error, ValueError):
+        web_app.logger.exception("Hockey lab unavailable")
+        return "Не удалось открыть лабораторию. Проверьте журнал бота.", 503
+    return render_template("lab.html", **data, msk=hockey_lab.msk), 200, {"Cache-Control": "no-store"}
 
 
 @web_app.route("/api/stats")
