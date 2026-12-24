@@ -116,32 +116,90 @@ def connect():
     return db
 
 
-def unplayed(event, status, label):
-    if status.get("isLive") or any(
-        s in label
-        for s in (
-            "live",
-            "перерыв",
-            "период",
-            "в игре",
-            "ongoing",
-            "inprogress",
-            "started match",
+def prematch_block(event, status, label):
+    """Only called for future starts. Empty score placeholders are not live play."""
+    text = " ".join(label.replace("_", " ").replace("-", " ").split())
+    if (
+        status.get("isLive")
+        or event.get("lastPeriodStartDateTime")
+        or any(
+            marker in text
+            for marker in (
+                "live",
+                "перерыв",
+                "период",
+                "в игре",
+                "ongoing",
+                "inprogress",
+                "in progress",
+                "pause",
+                "period",
+                "intermission",
+                "overtime",
+                "буллит",
+                "овертайм",
+                "shootout",
+                "игра идёт",
+                "игра идет",
+            )
         )
     ):
-        return False
-    # Some scheduled games already carry an empty 0–0 scoreboard.
+        return "Есть признаки начавшейся игры"
+    if (
+        str(status.get("label") or "").strip().lower()
+        in (
+            "started",
+            "ended",
+            "ap",
+            "aet",
+            "ft",
+            "ot",
+            "finished",
+            "retired",
+            "delayed",
+            "abandoned",
+            "interrupted",
+        )
+        or "started match" in text
+    ):
+        return "Статус не допускает прематч"
     scores = event.get("score") or []
-    if not scores:
-        return True
-    return any(
-        word in label
-        for word in ("scheduled", "notstarted", "not started", "не нач", "ожида")
-    ) and all(
-        isinstance(s, dict)
-        and all(s.get(k) in (None, "", 0, "0") for k in ("home", "away"))
-        for s in scores
-    )
+    if isinstance(scores, dict):
+        scores = [scores]
+    empty = {"", "-", "—", "–", "−", ":", "0", "0.0"}
+    for row in scores:
+        if not isinstance(row, dict):
+            return "Неизвестный формат табло"
+        if any(
+            str(row.get(side) if row.get(side) is not None else "").strip() not in empty
+            for side in ("home", "away")
+        ):
+            return "Указан счёт игры"
+    if (
+        scores
+        and not any(
+            word in text
+            for word in (
+                "scheduled",
+                "notstarted",
+                "not started",
+                "не нач",
+                "ожида",
+                "предстоит",
+                "не старт",
+                "prematch",
+                "pre match",
+                "upcoming",
+                "заплан",
+            )
+        )
+        and (
+            status.get("isLive") is not False
+            or any(row.get("type") not in (None, "overall") for row in scores)
+        )
+    ):
+        return "Не подтверждён прематч"
+    return ""
 
 
 def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None):
@@ -194,6 +252,11 @@ def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None
         if uid in seen:
             continue
         seen.add(uid)
+        block = (
+            prematch_block(e, status, label)
+            if start > now and not done and not cancel
+            else ""
+        )
         if (
             schedule is not None
             and start > now
@@ -205,8 +268,11 @@ def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None
                 reason = "Лига вне отбора"
             elif not valid:
                 reason = "Нет данных команд"
-            elif not unplayed(e, status, label):
-                reason = "Проверьте статус игры"
+            elif block:
+                reason = block
+                if status.get("label"):
+                    reason += " · " + str(status["label"])[:40]
+
             elif db.execute("SELECT 1 FROM games WHERE id=?", (uid,)).fetchone():
                 reason = "Уже в журнале"
             elif start - now > window[1] * 60:
@@ -248,7 +314,7 @@ def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None
         elif (
             not done
             and window[0] * 60 <= start - now <= window[1] * 60
-            and unplayed(e, status, label)
+            and not block
             and h.get("name")
             and a.get("name")
         ):

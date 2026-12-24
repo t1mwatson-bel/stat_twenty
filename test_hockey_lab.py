@@ -326,3 +326,38 @@ class Laboratory(unittest.TestCase):
             self.assertEqual(result["games"], 1)
             self.assertEqual(result["waiting"], 6)
             send.assert_not_called()
+
+    def test_prematch_score_placeholders(self):
+        for i, (label, score) in enumerate(
+            [
+                ("not_started", ""),
+                ("not_started", "—"),
+                ("not-started", "-"),
+                ("scheduled", 0),
+                ("", "0"),
+            ]
+        ):
+            game = event(200 + i, 1, 2, 45)
+            game["status"] = {"label": label, "isLive": False}
+            game["score"] = [{"type": "overall", "home": score, "away": score}]
+            self.sync([game], fixtures())
+            self.assertEqual(lab.dashboard({})["games"], i + 1)
+
+    def test_never_predict_if_already_started(self):
+        scoring = event(300, 1, 2, 45, status="not_started")
+        scoring["score"] = [{"type": "overall", "home": "1", "away": "0"}]
+        started = event(301, 1, 2, 45)
+        started["lastPeriodStartDateTime"] = NOW.isoformat()
+        self.sync(
+            [
+                scoring,
+                started,
+                event(302, 1, 2, 45, status="1st_period"),
+                event(303, 1, 2, 45, status="in_progress"),
+                event(304, 1, 2, 45, status="pause"),
+                event(305, 1, 2, 45, status="started"),
+            ],
+            fixtures(),
+        )
+        self.assertEqual(lab.dashboard({})["games"], 0)
+        self.assertEqual(lab.dashboard({})["meta"]["in_window"], 0)
