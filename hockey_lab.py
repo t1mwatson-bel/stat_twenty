@@ -292,6 +292,13 @@ def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None
         if not valid or not enabled:
             continue
         if cancel:
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hi_games'"
+            ).fetchone():
+                db.execute(
+                    "UPDATE hi_games SET state='void' WHERE id=? AND state='pending'",
+                    (uid,),
+                )
             db.execute(
                 "UPDATE games SET state='void' WHERE id=? AND state='pending'", (uid,)
             )
@@ -358,6 +365,29 @@ def tick(
             ingest(db, history, stamp, parse_date, finished, leagues, window)
         db.execute("DELETE FROM history WHERE start<?", (stamp - 120 * 86400,))
         settle(db, stamp)
+        # Keep the original fixed-depth lab working if an experiment fails.
+        db.execute("SAVEPOINT adaptive")
+        adaptive_error = False
+        try:
+            import intelligence
+
+            intelligence.update(
+                db,
+                candidates,
+                stamp,
+                outcomes,
+                (g["league"] for g in schedule.values() if g["enabled"]),
+            )
+            db.execute("""UPDATE hi_games SET state='void' WHERE state='pending'
+                       AND id IN (SELECT id FROM games WHERE state='void')""")
+        except Exception:
+            import logging
+
+            db.execute("ROLLBACK TO adaptive")
+            adaptive_error = True
+            logging.getLogger(__name__).exception("Ошибка адаптации лиг")
+        finally:
+            db.execute("RELEASE adaptive")
         ready = 0
         for uid, game in candidates.items():
             if db.execute("SELECT 1 FROM games WHERE id=?", (uid,)).fetchone():
@@ -401,6 +431,7 @@ def tick(
         )
         payload = {
             "feed_status": feed_status,
+            "adaptive_error": adaptive_error,
             "upcoming": sorted(schedule.values(), key=lambda g: g["start"]),
         }
         db.execute(
@@ -461,7 +492,9 @@ def dashboard(args):
                 payload = json.loads(scan[0])
                 upcoming = payload["upcoming"]
                 meta["feed_status"] = payload["feed_status"]
+                meta["adaptive_error"] = payload.get("adaptive_error", False)
                 meta["future"] = len(upcoming)
+                meta["league_count"] = len({g["league"] for g in upcoming})
                 meta["enabled"] = sum(g["enabled"] for g in upcoming)
             options = sorted(
                 {r[0] for r in db.execute("SELECT DISTINCT league FROM games")}

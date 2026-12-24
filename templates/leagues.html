@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Аналитики лиг{% endblock %}
+{% block body %}
+<div class="pagehead">
+{% if analyst %}<a class="eyebrow" href="/leagues">← Все аналитики</a><h1>{{ analyst.league|league_title }}</h1><p>{{ analyst.league }} · Виртуальный режим</p>
+{% else %}<div class="eyebrow">{{ icon('layers') }} Адаптивный отбор</div><h1>Аналитики лиг</h1><p>Для каждого чемпионата система отдельно проверяет выбор стратегии и глубину истории.</p>{% endif %}</div>
+{% if not analyst %}
+<div class="stats">{{ stat('Аналитиков',analysts|length,'По одному на лигу') }}{{ stat('Вариантов',profiles,'Для каждой лиги','blue') }}{{ stat('На проверке',trials,'Кандидатов') }}{{ stat('Приоритет',priority_count,'Активных стратегий','green') }}</div>
+<div class="sectionhead"><h2>Чемпионаты</h2><input type="search" placeholder="Поиск лиги" id="find" aria-label="Поиск лиги"></div>
+<div class="grid">
+{% for a in analysts %}<a href="/leagues?league={{ a.league|urlencode }}" class="box analyst" data-name="{{ a.league }}">
+<div class="inline"><div class="emblem c{{ loop.index0%5 }}">{{ icon('layers') }}</div><b>{{ a.league|league_title }}</b>{{ stage(a) }}</div>
+<small>{{ a.league }}</small>
+<div class="focus">{% if a.priority %}{{ signal(a.priority) }}{% elif a.candidate %}{{ signal(a.candidate) }}{% elif a.count>=60 %}Нет кандидата<small>Ожидаем результаты новых игр</small>{% else %}Набираем историю<small>Нужно 60 матчей с доступной формой</small>{% endif %}</div>
+{% if a.priority %}<div class="inline"><span>После назначения</span><b>{{ a.current.rate|default(none)|pct }} · {{ a.current.n|default(0) }} прогн.</b></div>{{ progress(a.current.rate or 0) }}
+{% elif a.candidate %}<div class="inline"><span>Новые прогнозы</span><b>{{ a.test.n|default(0) }} / 20</b></div>{{ progress(a.test.n|default(0),20) }}
+{% else %}<div class="inline"><span>Матчей в анализе</span><b>{{ a.count }}</b></div>{{ progress(a.count,60) }}{% endif %}
+</a>{% else %}<p>Ждём первую загрузку расписания.</p>{% endfor %}</div><p class="muted" id="notfound" hidden>Лига не найдена.</p>
+{% else %}
+{% set a=analyst %}
+<div class="stats">{{ stat('Матчи для отбора',a.count,'Включая историю') }}{{ stat('Вариантов',profiles,'5 глубин × 6 режимов') }}{{ stat('Проходимость',(100*hits/done if done else none)|pct,'Только приоритет','blue') }}{{ stat('Зашло / Расчётов',hits|string ~ ' / ' ~ done|string,'За всё время') }}</div>
+<div class="columns">
+<section class="box pad"><div class="inline"><h2>Приоритет</h2>{{ stage(a) }}</div>
+{% if a.priority %}<div class="focus">{{ signal(a.priority) }}</div><p>С последнего назначения · {{ a.current.n|default(0) }} прогнозов из последних 30. Проход {{ a.current.rate|default(none)|pct }}, без отбора {{ a.current.base|default(none)|pct }}.</p>
+{% else %}<p>Пока ни одна стратегия не получила действующий приоритет. Активируем только после отдельной проверки на новых матчах.</p>{% endif %}</section>
+<section class="box pad"><h2>Кандидат</h2>
+{% if a.candidate %}<div class="focus">{{ signal(a.candidate) }}</div>
+<div class="inline">Проверка <b>{{ a.test.n|default(0) }} / 20</b></div>{{ progress(a.test.n|default(0),20) }}
+<p>Проход {{ a.test.rate|default(none)|pct }} · Без отбора {{ a.test.base|default(none)|pct }}</p>
+{% elif a.count<60 %}<p>Первый отбор после 60 игр с доступной формой команд.</p>{{ progress(a.count,60) }}<small>{{ a.count }} / 60 матчей</small>
+{% else %}<p>Нет подходящего варианта. Следующий пересмотр через {{ [0,a.review+10-a.count]|max }} матчей.</p>{% endif %}</section></div>
+{% if a.ranking %}<div class="sectionhead"><h2>Результаты отбора</h2><small>До 8 вариантов · Это данные для выбора</small></div>
+<div class="tablewrap"><table><thead><tr><th>Стратегия</th><th>Режим</th><th>Глубина</th><th>Зашло</th><th>Проход</th><th>Без отбора</th></tr></thead><tbody>
+{% for r in a.ranking %}<tr><td>{{ rules[r.market][0] }}</td><td>{{ r.mode }}</td><td>{{ r.depth }}</td><td>{{ r.w }} / {{ r.n }}</td><td class="blue">{{ r.rate|pct }}</td><td>{{ r.base|pct }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if a.log %}<div class="sectionhead"><h2>История решений</h2></div><div class="box list">
+{% for change in a.log %}<div class="leagueRow"><small>{{ msk(change.at) }}</small><div class="grow"><b>{{ change.action }} · {{ rules[change.profile.market][0] }}</b><small>{{ change.profile.depth }} игр · {{ change.profile.mode }}</small><small>{{ change.reason }}{% if change.delta is not none %} · {{ ('%+.1f'|format(change.delta)).replace('.',',') }} п. п. к базе{% endif %}</small></div>{{ change.w }} / {{ change.n }}</div>{% endfor %}</div>{% endif %}
+{% endif %}
+<details class="box pad method"><summary>Как система выбирает стратегию {{ icon('angle') }}</summary>
+<p>Анализируем 10 исходов на истории из 5, 7, 10, 15 и 20 игр каждой команды. Основное время, без овертайма и буллитов. Для первичного отбора допускаем исторические матчи только с данными за предыдущие дни.</p>
+<p>Режимы учитывают базовую форму, три свежих матча, площадку, личные встречи, отдых менее 36 часов или более строгий порог. Взвешенные игры получают двойной вес. Короткий отдых снижает оценку команды на 0,25 шайбы и повышает порог по периодам на 5 п. п.</p>
+<p>После 60 матчей каждые 10 игр сравниваем варианты на последних 240 встречах. Нужно от 40 прогнозов, проход от 60% и преимущество от 3 п. п. над частотой того же исхода без отбора. За маленькую выборку снижаем рейтинг.</p>
+<p>Кандидат получает отдельную проверку на 20 новых прогнозах. Если за 80 матчей их не набралось, проверка не пройдена. Для замены действующей стратегии нужны ещё минимум 20 прогнозов действующей за тот же период, преимущество по приросту от 3 п. п. и не меньшая проходимость.</p>
+<p>Если за последние 30 приоритетных прогнозов проход ниже 55% или исчезло преимущество над базой, стратегия снимается. Повторный отбор отклонённого варианта возможен через 40 игр. Все результаты виртуальные. В Telegram эти прогнозы не уходят.</p></details>
+<div class="sectionhead"><h2>Прогнозы аналитиков</h2><small>До 50 последних записей · МСК</small></div>
+{% if ledger %}{{ ledger_table(ledger) }}{% else %}<div class="box empty">Здесь появятся прогнозы кандидатов и приоритетных стратегий.</div>{% endif %}
+{% endblock %}

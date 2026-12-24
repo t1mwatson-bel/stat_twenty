@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block title %}Telegram{% endblock %}
+{% macro rub(value) %}{{ '{:,.0f}'.format(value).replace(',',' ') }} ₽{% endmacro %}
+{% block body %}
+<div class="pagehead"><div class="eyebrow">{{ icon('send') }} Основной бот</div><h1>Статистика Telegram</h1><p>Здесь собраны результаты основного алгоритма. Лаборатория учитывается отдельно.</p></div>
+{% if file_status %}<p class="notice">{{ file_status }}</p>{% endif %}
+<div class="sectionhead"><h2>Результаты</h2><form><select name="league" aria-label="Лига" data-auto><option value="">Все лиги</option>{% for o in options %}<option {{ 'selected' if o==league }}>{{ o }}</option>{% endfor %}</select><noscript><button>Показать</button></noscript></form></div>
+<div class="stats">{{ stat('Проходимость',(report.winrate if report.total else none)|pct,'Из всех записей','blue') }}{{ stat('Прогнозов',report.total) }}{{ stat('Зашло / Не зашло',report.wins|string ~ ' / ' ~ report.loses|string) }}{{ stat('Возвратов',report.refunds) }}</div>
+{% if report.total %}
+<div class="sectionhead"><h2>По чемпионатам</h2></div>
+<div class="tablewrap"><table><thead><tr><th>Лига</th><th>Прогнозов</th><th>Зашло</th><th>Проход</th></tr></thead><tbody>
+{% for g in breakdown %}<tr><td>{{ g.league }}</td><td>{{ g.total }}</td><td>{{ g.wins }}</td><td>{{ g.winrate|pct }} {{ progress(g.winrate) }}</td></tr>{% endfor %}</tbody></table></div>
+<div class="columns">{% for title,items in [('Тип прогноза',by_type),('Уверенность бота',confidence)] %}<div class="box pad"><h2>{{ title }}</h2>
+{% for g in items %}<div class="barrow"><span>{{ g.name or g.range }}</span><small>{{ g.wins }}/{{ g.total }}</small><b>{{ g.winrate|pct }}</b></div>{{ progress(g.winrate) }}{% endfor %}</div>{% endfor %}</div>
+<details class="box pad method"><summary>Виртуальный банк и доходность {{ icon('angle') }}</summary>
+<p>Модельный расчёт по 1 000 ₽ на прогноз. В {{ estimated }} записях нет коэффициента, для них используется условное значение от 1,50 до 1,70. Эти суммы не подтверждают фактический доход.</p>
+<div class="stats">{{ stat('Банк',rub(report.bank)) }}{{ stat('Результат',rub(report.profit)) }}{{ stat('ROI',report.roi|pct) }}{{ stat('Старт',rub(100000)) }}</div>
+{% if daily %}<h3>Накопительный результат · до 30 дней</h3>
+{% set peak=daily|map(attribute='cumulative')|map('abs')|max or 1 %}
+<div class="plot">{% for d in daily %}<div><i class="{{ 'negative' if d.cumulative<0 }}" style="height:{{ (d.cumulative|abs)/peak*50 }}%" title="{{ d.date }} · {{ rub(d.cumulative) }}"></i></div>{% endfor %}</div><div class="inline"><small>{{ daily[0].date }}</small><small>{{ daily[-1].date }}</small></div>{% endif %}
+</details>
+<div class="sectionhead"><h2>Последние прогнозы</h2><small>До 30 записей</small></div>
+<div class="tablewrap"><table><thead><tr><th>Дата, МСК</th><th>Матч</th><th>Прогноз</th><th>Кэф</th><th>Счёт</th><th>Периоды</th><th>Итог</th></tr></thead><tbody>
+{% for g in predictions %}<tr><td>{{ g.date }}</td><td>{{ g.match }}<small>{{ g.league }}</small></td><td>{{ 'ТБ ' ~ g.line if g.bet_type=='total' else 'Гол в каждом периоде' }}</td><td>{{ g.odds or '—' }}</td><td>{{ g.final_score }}</td><td>{{ (g.period_goals or [])|join(' / ') }}</td><td class="{{ 'green' if g.outcome=='win' else 'red' if g.outcome=='lose' }}">{{ {'win':'Зашло','lose':'Не зашло','refund':'Возврат'}.get(g.outcome,'—') }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="box empty">Результаты появятся после расчёта первых прогнозов основного бота.</div>{% endif %}
+{% endblock %}

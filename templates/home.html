@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="hero">
+<div class="eyebrow"><span class="dot {{ 'off' if not fresh or 'игр' not in meta.feed_status|default('') }}"></span> {{ 'Сканер активен' if fresh and 'игр' in meta.feed_status|default('') else 'Проверяем данные' }} <i></i> {{ today }}</div>
+<h1>Хоккей сегодня</h1>
+<p>Предматчевый анализ по лигам и стратегиям</p>
+<div class="figures">
+<div><strong>{{ meta.future|default(0) }}</strong>Матчей впереди</div>
+<div><strong>{{ meta.league_count|default(0) }}</strong>Лиг в расписании</div>
+<div><strong>{{ meta.in_window|default(0) }}</strong>На отборе</div>
+</div>
+</section>
+<div class="split">
+<section>
+<div class="sectionhead"><h2>Ближайшие матчи</h2><form>
+<select name="league" aria-label="Лига" data-auto><option value="">Все лиги</option>
+{% for o in options %}<option value="{{ o }}" {{ 'selected' if o==league }}>{{ o|league_title }}{% if ' · ' in o %} · {{ o.split(' · ')[0] }}{% endif %}</option>{% endfor %}</select><noscript><button>Показать</button></noscript>
+</form></div>
+<div class="box">
+{% if upcoming %}
+{{ fixtures(upcoming[:6]) }}
+{% if upcoming|length>6 %}<details class="more"><summary>Ещё {{ upcoming|length-6 }} матчей {{ icon('angle') }}</summary>{{ fixtures(upcoming[6:]) }}</details>{% endif %}
+{% else %}<div class="empty">{{ icon('calendar') }}<b>Нет предстоящих игр{% if league %} в этой лиге{% endif %}</b>{{ 'Проверка расписания ещё не завершена' if not meta else 'На момент последней проверки' }}<a href="/lab?mode=archive">Открыть архив НХЛ →</a></div>{% endif %}
+</div>
+<p class="footnote">Ruscore · {{ 'Проверка ' ~ msk(meta.checked) ~ ' МСК' if meta.checked else 'Ожидание данных' }} · Базовый отбор за 25–60 минут до старта</p>
+</section>
+<aside>
+<div class="sectionhead"><h2>Аналитики лиг</h2><a href="/leagues">Все {{ icon('arrow') }}</a></div>
+<div class="box list">
+{% for a in analysts[:5] %}<a href="/leagues?league={{ a.league|urlencode }}" class="leagueRow">
+<div class="emblem c{{ loop.index0%5 }}">{{ icon('layers') }}</div>
+<div class="grow"><b>{{ a.league|league_title }}</b><small>{{ a.league.split(' · ')[0] if ' · ' in a.league else 'Хоккей' }}</small></div>{{ stage(a) }}{{ icon('angle') }}</a>
+{% else %}<div class="empty">Аналитики появятся вместе с расписанием.</div>{% endfor %}
+</div>
+<a class="archiveCard" href="/lab?mode=archive"><small>ИСТОРИЧЕСКИЙ ТЕСТ</small><b>Архив НХЛ {{ icon('arrow') }}</b><span>3 сезона · 3 936 матчей</span></a>
+</aside>
+</div>
+<div class="sectionhead"><h2>Приоритетные прогнозы</h2><a href="/leagues">К аналитикам {{ icon('arrow') }}</a></div>
+<div class="stats">{{ stat('Проходимость', (100*hits/done if done else none)|pct,'После отбора','blue') }}{{ stat('Рассчитано',done,'Прогнозов') }}{{ stat('Зашло / Не зашло',hits|string ~ ' / ' ~ (done-hits)|string,'За всё время') }}{{ stat('Ожидают',pending,'До финала') }}</div>
+{% if not done and not pending %}<p class="footnote">Сначала стратегия должна подтвердить результат на новых матчах своей лиги.</p>{% endif %}
+{% endblock %}

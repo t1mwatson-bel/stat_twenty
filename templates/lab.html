@@ -1,128 +1,45 @@
-<!doctype html>
-<html lang="ru">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-{% if not archive %}<meta http-equiv="refresh" content="300">{% endif %}
-<title>Лаборатория стратегий · Хоккей</title>
-<style>
-*{box-sizing:border-box}
-:root{color-scheme:dark;--ink:#f2f7fc;--soft:#a4b8cb;--line:#25394b;--panel:#112030;--mint:#68e0c3;--pink:#ff969e}
-body{margin:0;background:#09131f;color:var(--ink);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
-main{width:min(1120px,94%);margin:auto;padding:20px 0 56px}
-a{color:var(--mint);text-decoration:none}a:hover{text-decoration:underline}
-nav,.tabs,.filters,.headline{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-nav{justify-content:space-between;margin-bottom:25px}nav b,small{font-size:12px;letter-spacing:1.6px;color:var(--soft)}
-header{border-radius:20px;border:1px solid #285052;background:linear-gradient(112deg,#123138,#102237);position:relative;overflow:hidden;padding:28px}
-header svg{position:absolute;width:420px;right:-60px;top:-30px;opacity:.35;transform:rotate(-17deg)}
-header>div{position:relative}
-h1,h2,p{margin:0}h1{font-size:clamp(26px,4.2vw,40px);line-height:1.18;letter-spacing:-.04em;margin:8px 0}
-h2{font-size:21px;letter-spacing:-.02em}p,.muted,summary,footer{color:var(--soft);font-size:14px}
-small,.good{color:var(--mint)}.bad{color:var(--pink)}.wait{color:#f4c578}
-.tabs{gap:4px;padding:4px;background:var(--panel);border-radius:12px;width:fit-content;margin:22px 0}
-.tabs a{color:var(--soft);padding:9px 16px;font-weight:600;border-radius:9px;font-size:14px}
-.tabs a.active,button{background:var(--mint);color:#08252b}
-.filters{align-items:flex-end;gap:12px;margin:15px 0}
-label{color:var(--soft);font-size:13px;flex:1;min-width:0}
-select,button{font:inherit;border:1px solid #344d63;border-radius:9px;height:42px;padding:0 12px}
-select{display:block;width:100%;margin-top:5px;color:var(--ink);background:var(--panel);font-size:15px}
-button{cursor:pointer;font-size:14px;font-weight:650}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:22px 0 12px}
-.kpis div,.box,details{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.kpis div{padding:16px;font-size:13px;color:var(--soft)}.kpis strong{display:block;font-size:29px;font-weight:650;letter-spacing:-.03em;color:var(--ink)}
-.kpis div:first-child strong{color:var(--mint)}
-.headline{margin:28px 0 12px;justify-content:space-between}
-table{width:100%;border-collapse:collapse;text-align:right;font-size:14px}
-td,th{padding:13px 15px;border-bottom:1px solid var(--line)}
-th{font-size:12px;font-weight:550;color:var(--soft);background:#172a3d}td:first-child,th:first-child{text-align:left}
-tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#152a3a}
-.bar{margin:4px 0 0 auto;height:4px;max-width:96px;border-radius:3px;background:#2c4255;overflow:hidden}
-.bar i{display:block;background:var(--mint);height:100%}
-details{margin-top:16px;padding:14px 18px;font-size:14px}summary{cursor:pointer;font-weight:600;color:var(--ink)}
-details p,details li{margin-top:9px}details ul{padding-left:18px}
-.empty{padding:24px;text-align:center}.info{margin-top:12px}.note{font-size:12px;color:var(--soft);display:block}
-footer{padding:22px 0} .matches td:nth-child(2){text-align:left}
-@media(max-width:760px){
-main{width:93%}header{padding:19px}header svg{opacity:.13}nav{font-size:13px}nav b{font-size:11px}
-.kpis{grid-template-columns:1fr 1fr;gap:8px}.kpis div{padding:12px}.kpis strong{font-size:24px}
-.filters{display:grid;grid-template-columns:1fr 1fr;gap:10px}.filters label:first-of-type{grid-column:span 2}
-.filters button{padding:0 7px;grid-column:span 2}.tabs{width:100%}.tabs a{padding:9px 6px;flex:1;text-align:center}
-thead{display:none}table,tbody{display:block}tr{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line);padding:9px;gap:3px}
-tr:last-child{border:0}td{padding:5px;text-align:left;border:none;font-size:14px}td:first-child{grid-column:span 3;font-size:16px;font-weight:600}
-td[data-label]:before{content:attr(data-label);display:block;color:var(--soft);font-size:11px}
-.bar{margin-left:0}.matches td:nth-child(2){grid-column:span 3}.matches td:nth-child(3){grid-column:span 3}
-}
-</style></head>
-<body><main>
-<nav><b>ХОККЕЙ &nbsp; / &nbsp; ПРЕМАТЧ</b><a href="/">← Статистика бота</a></nav>
-<header>
-<svg viewBox="0 0 450 222" fill="none" stroke="#8ecdd1" stroke-width="2" aria-hidden="true">
-<rect x="3" y="3" width="444" height="216" rx="70"/><path d="M225 3v216M150 3v216M300 3v216M44 8v205M406 8v205"/>
-<circle cx="225" cy="111" r="37"/><circle cx="225" cy="111" r="4"/>
-{% for x in (93,357) %}{% for y in (58,164) %}<circle cx="{{ x }}" cy="{{ y }}" r="33"/><circle cx="{{ x }}" cy="{{ y }}" r="4"/>{% endfor %}{% endfor %}
-</svg>
-<div><small>{{ 'АРХИВ НХЛ' if archive else 'ВИРТУАЛЬНЫЙ РЕЖИМ' }} &nbsp; / &nbsp; 60 МИНУТ</small>
-<h1>Лаборатория стратегий</h1>
-<p>{{ 'Три регулярных сезона · 2023/24 — 2025/26' if archive else 'Прогнозы до начала игры · Только основное время · МСК' }}</p></div>
-</header>
-<div class="tabs"><a href="/lab" class="{{ 'active' if not archive }}">Новые прогнозы</a><a href="/lab?mode=archive" class="{{ 'active' if archive }}">Архив НХЛ</a></div>
-<form class="filters" method="get">
+{% extends "base.html" %}
+{% block title %}Лаборатория{% endblock %}
+{% block body %}
+<div class="pagehead"><div class="eyebrow">{{ icon('lab') }} Виртуальный режим</div><h1>Лаборатория стратегий</h1>
+<p>10 базовых правил · 10 предыдущих игр каждой команды · Основное время</p></div>
+<div class="tabs"><a href="/lab" class="{{ 'on' if not archive }}">Новые прогнозы</a><a href="/lab?mode=archive" class="{{ 'on' if archive }}">Архив НХЛ</a></div>
+<form class="filter">
 {% if archive %}<input type="hidden" name="mode" value="archive">{% endif %}
-<label>{{ 'Сезон' if archive else 'Лига' }}
-<select name="league"><option value="">{{ 'Все сезоны' if archive else 'Все лиги' }}</option>
-{% for opt in options %}<option {{ 'selected' if opt==league }}>{{ opt }}</option>{% endfor %}</select></label>
-<label>Стратегия<select name="rule"><option value="">Все стратегии</option>{% for key,desc in rules.items() %}<option value="{{ key }}" {{ 'selected' if rule==key }}>{{ desc[0] }}</option>{% endfor %}</select></label>
+<label>{{ 'Сезон' if archive else 'Лига' }}<select name="league"><option value="">{{ 'Все сезоны' if archive else 'Все лиги' }}</option>
+{% for o in options %}<option {{ 'selected' if league==o }}>{{ o }}</option>{% endfor %}</select></label>
+<label>Стратегия<select name="rule"><option value="">Все стратегии</option>{% for k,v in rules.items() %}<option value="{{ k }}" {{ 'selected' if k==rule }}>{{ v[0] }}</option>{% endfor %}</select></label>
 <button>Показать</button></form>
-{% macro pct(x) %}{{ ('%.1f'|format(x)).replace('.',',') ~ '%' if x is not none else '—' }}{% endmacro %}
-<div class="kpis">
-<div>Проходимость<strong>{{ pct(won*100/total if total else none) }}</strong></div>
-<div>Рассчитано<strong>{{ total }}</strong></div>
-<div>Зашло / Не зашло<strong>{{ won }} / {{ total-won }}</strong></div>
-<div>{{ 'Матчей в выборке' if archive else 'В ожидании' }}<strong>{{ games if archive else waiting }}</strong></div></div>
-<p>На один матч может быть несколько прогнозов. Каждый считается отдельно.</p>
+<div class="stats">{{ stat('Проходимость',(100*won/total if total else none)|pct,'Базовые правила','blue') }}{{ stat('Рассчитано',total,'Прогнозов') }}{{ stat('Зашло / Не зашло',won|string ~ ' / ' ~ (total-won)|string,'По фильтру') }}{{ stat('Матчей' if archive else 'В ожидании',games if archive else waiting,'С историей' if archive else 'Прогнозов') }}</div>
+<p class="footnote">На одну игру может быть несколько прогнозов. Каждый учитывается отдельно. {% if skipped %}Вне расчёта {{ skipped }}.{% endif %}</p>
 {% if not archive %}
-<p class="info">{% if meta %}Проверка {{ msk(meta.checked) }} МСК · Все лиги Ruscore · В окне {{ meta.in_window }} · С полной историей {{ meta.ready }}
-{% if meta.feed_status %}<br>Ruscore за сегодня · {{ meta.feed_status }}{% endif %}
-{% if meta.future is defined %} · Предстоит {{ meta.future }}{% endif %}
-{% if not meta.received %}<span class="wait">Нет данных от Ruscore. Повторим запрос в следующем цикле.</span>{% endif %}
-{% else %}Ожидаем первый цикл бота.{% endif %}{% if skipped %} · Вне расчёта {{ skipped }}{% endif %}</p>
-{% if meta.future is defined %}
-<div class="headline"><h2>Ближайшие матчи · {{ upcoming|length }}</h2><p>Фиксация за 25–60 минут до старта</p></div>
-{% if upcoming %}
-<div class="box" style="max-height:360px;overflow:auto"><table class="matches">
-<thead><tr><th>Старт, МСК</th><th>Матч</th><th>Статус</th></tr></thead><tbody>
-{% for g in upcoming %}<tr><td>{{ msk(g.start) }}</td><td>{{ g.host }} — {{ g.guest }}<span class="note">{{ g.league }}</span></td>
-<td class="{{ 'muted' if not g.enabled else 'wait' if g.reason.startswith('История') else 'good' }}">{{ g.reason }}</td></tr>{% endfor %}
+<div class="sectionhead"><h2>Ближайшие матчи · {{ upcoming|length }}</h2><small>{{ 'Проверка ' ~ msk(meta.checked) ~ ' МСК' if meta.checked else 'Ждём первую проверку' }}</small></div>
+{% if meta.checked %}<p class="footnote">Ruscore за сегодня · {{ meta.feed_status }} · В окне {{ meta.in_window }} · С полной историей {{ meta.ready }} · Все лиги</p>{% endif %}
+<div class="box scrollbox">{% if upcoming %}{{ fixtures(upcoming) }}{% else %}<div class="empty">В расписании пока нет предстоящих игр по этому фильтру.</div>{% endif %}</div>
+{% endif %}
+<div class="sectionhead"><h2>Сравнение стратегий</h2><small>Без отбора по той же выборке игр</small></div>
+<div class="tablewrap"><table><thead><tr><th>Стратегия</th><th>Зашло / Всего</th><th>Не зашло</th><th>Проход</th><th>Без отбора</th><th>Разница</th></tr></thead><tbody>
+{% for r in rows %}<tr><td><b>{{ r.title }}</b>{% if r.pending %}<small>Ожидают {{ r.pending }}</small>{% endif %}</td><td>{{ r.wins }} / {{ r.n }}</td><td>{{ r.losses }}</td><td><b>{{ r.rate|pct }}</b>{% if r.n %}{{ progress(r.rate) }}{% endif %}</td><td>{{ r.base|pct }}</td><td>{% if r.delta is not none %}<b class="{{ 'green' if r.delta>0 else 'red' if r.delta<0 }}">{{ ('%+.1f'|format(r.delta)).replace('.',',') }} п. п.</b>{% else %}—{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
-{% else %}<p>В последнем ответе нет предстоящих матчей{% if league %} этой лиги{% endif %}.</p>{% endif %}
+<details class="box pad method"><summary>Условия отбора {{ icon('angle') }}</summary>
+<p>Оценка команды равна среднему между её забитыми шайбами и пропущенными соперником. Складываем оценки для общего тотала. При равных оценках индивидуальный прогноз пропускаем. Частота без отбора учитывает все подходящие матчи, для индивидуальных тоталов — обе команды.</p>
+{% if not archive %}<p>Прогнозы фиксируются за 25–60 минут до старта. Для расчёта нужны все три периода и подтверждённый финал. Через 72 часа без финала матч переносится в «Нет данных». Поздний результат учитывается при сверке.</p>{% endif %}
+{% for t,d in rules.values() %}<p><b>{{ t }}</b> · {{ d }}</p>{% endfor %}</details>
+{% if archive %}
+<div class="sectionhead"><h2>Исторический тест аналитиков</h2></div>
+<p class="footnote">Отдельный прогон всех адаптивных правил. Только прогнозы после получения приоритета. Фильтр базовых стратегий к нему не применяется.</p>
+<div class="grid">{% for name,s in replay.items() %}<div class="box pad"><b>НХЛ · {{ name }}</b><div class="focus blue">{{ (100*s.wins/s.total)|pct }}</div>{{ progress(100*s.wins/s.total) }}<p>Зашло {{ s.wins }} из {{ s.total }} прогнозов</p></div>{% endfor %}</div>
+<p class="footnote">Источник · <a href="https://github.com/sportsdataverse/fastRhockey-nhl-data">sportsdataverse</a>. Регулярный сезон, история обнуляется в начале сезона. Сначала фиксируются прогнозы игрового дня, затем учитываются его результаты.</p>
+{% else %}
+<div class="sectionhead"><h2>Журнал прогнозов</h2><form>
+<input type="hidden" name="league" value="{{ league }}"><input type="hidden" name="rule" value="{{ rule }}">
+<select aria-label="Статус" name="status" data-auto><option value="">Все статусы</option>{% for k,v in {'pending':'Ожидают','done':'Рассчитаны','void':'Отменены','missing':'Нет данных'}.items() %}<option value="{{ k }}" {{ 'selected' if status==k }}>{{ v }}</option>{% endfor %}</select><noscript><button>Показать</button></noscript></form></div>
+{% if recent %}<div class="tablewrap"><table class="matches"><thead><tr><th>Старт, МСК</th><th>Матч</th><th>Прогноз</th><th>Счёт</th><th>Итог</th></tr></thead><tbody>
+{% for g in recent %}<tr><td>{{ msk(g.start) }}<small>Запись {{ msk(g.created) }}</small></td>
+<td>{{ g.host }} — {{ g.guest }}<small>{{ g.league }}</small></td>
+<td>{{ rules[g.rule][0] }}{% if g.target>1 %} · {{ g.host if g.target==2 else g.guest }}{% endif %}</td>
+<td>{{ g.score or '—' }}</td><td>{{ result(g.hit,g.state) }}</td></tr>{% endfor %}
+</tbody></table></div><p class="footnote">Последние 50 прогнозов по времени старта.</p>
+{% else %}<div class="box empty">По этому фильтру пока нет прогнозов.</div>{% endif %}
 {% endif %}
-{% if not games %}<p class="info">Для прогноза нужны 10 завершённых игр каждой команды в этой лиге. <a href="/lab?mode=archive">Смотреть результаты НХЛ →</a></p>{% endif %}
-{% endif %}
-<div class="headline"><h2>Сравнение стратегий</h2><p>Разница с частотой без отбора, п. п.</p></div>
-<div class="box"><table><thead><tr><th>Стратегия</th><th>Расчётов</th><th>Зашло</th><th>Не зашло</th><th>Проход</th><th>Без отбора</th><th>Разница</th></tr></thead>
-<tbody>{% for r in rows %}<tr>
-<td><b>{{ r.title }}</b>{% if r.pending %}<span class="note">Ожидают {{ r.pending }}</span>{% endif %}</td>
-<td data-label="Расчётов">{{ r.n }}</td><td data-label="Зашло">{{ r.wins }}</td><td data-label="Не зашло">{{ r.losses }}</td>
-<td data-label="Проход"><b>{{ pct(r.rate) }}</b>{% if r.rate is not none %}<div class="bar"><i style="width:{{ r.rate }}%"></i></div>{% endif %}</td>
-<td data-label="Без отбора">{{ pct(r.base) }}</td>
-<td data-label="Разница">{% if r.delta is not none %}<b class="{{ 'good' if r.delta>0 else 'bad' if r.delta<0 }}">{{ ('%+.1f'|format(r.delta)).replace('.',',') }}</b>{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table></div>
-<details><summary>Как устроен отбор и расчёт</summary>
-<p>Берём по 10 предыдущих игр обеих команд в лиге. Оценка команды равна среднему между её забитыми шайбами и пропущенными соперником. Складываем оценки для общего тотала. При равных оценках индивидуальный прогноз пропускаем.</p>
-<p>Без отбора учитываем все рассчитанные матчи с полной историей, для индивидуальных тоталов — обе команды. При малом числе прогнозов разница может быть случайной.</p>
-{% if not archive %}<p>Фиксируем прогноз один раз за 25–60 минут до старта. Берём результаты трёх периодов из Ruscore. Овертайм и буллиты исключаем. Через 72 часа без финала переносим матч в «Нет данных». Поздний результат можно учесть при следующей сверке.</p>{% endif %}
-<ul>{% for t,d in rules.values() %}<li><b>{{ t }}</b> · {{ d }}</li>{% endfor %}</ul></details>
-{% if not archive %}
-<div class="headline"><h2>Журнал прогнозов</h2><p>Последние 50 по времени старта · МСК</p></div>
-{% set labels={'pending':'Ожидают','done':'Рассчитаны','void':'Отменены','missing':'Нет данных'} %}
-<form class="filters"><input type="hidden" name="league" value="{{ league }}"><input type="hidden" name="rule" value="{{ rule }}">
-<label>Статус в журнале<select name="status"><option value="">Все статусы</option>{% for k,v in labels.items() %}<option value="{{ k }}" {{ 'selected' if status==k }}>{{ v }}</option>{% endfor %}</select></label><button>Показать</button></form>
-<div class="box">
-{% if recent %}<table class="matches"><thead><tr><th>Старт</th><th>Матч</th><th>Прогноз</th><th>Счёт</th><th>Итог</th></tr></thead><tbody>
-{% for g in recent %}<tr><td>{{ msk(g.start) }}<span class="note">Запись {{ msk(g.created) }}</span></td>
-<td>{{ g.host }} — {{ g.guest }}<span class="note">{{ g.league }}</span></td>
-<td data-label="Прогноз">{{ rules[g.rule][0] }}{% if g.target>1 %} · {{ g.host if g.target==2 else g.guest }}{% endif %}</td>
-<td data-label="Счёт">{{ g.score or '—' }}</td><td data-label="Итог">{% if g.hit is not none %}<b class="{{ 'good' if g.hit else 'bad' }}">{{ 'Зашло' if g.hit else 'Не зашло' }}</b>{% else %}{{ 'Ожидание' if g.state=='pending' else 'Отмена' if g.state=='void' else 'Нет данных' }}{% endif %}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p class="empty">По этому фильтру пока нет прогнозов.</p>{% endif %}</div>
-<footer>Автообновление каждые 5 минут · В Telegram прогнозы лаборатории не отправляются.</footer>
-{% else %}<footer>Исторический тест по данным <a href="https://github.com/sportsdataverse/fastRhockey-nhl-data">sportsdataverse</a>. История набирается заново в каждом сезоне. Результаты архива не входят в статистику новых прогнозов.</footer>{% endif %}
-</main></body></html>
+{% endblock %}
