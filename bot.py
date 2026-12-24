@@ -153,6 +153,7 @@ def ruscore_get_events(date_obj):
                 if not isinstance(event, dict):
                     continue
                 event["_league_name"] = league_name
+                event["_lab_category"] = league.get("category")
                 events.append(event)
         return events
     except Exception as e:

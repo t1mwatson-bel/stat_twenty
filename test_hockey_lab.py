@@ -190,3 +190,14 @@ class Laboratory(unittest.TestCase):
             self.assertEqual(lab.dashboard({})["total"], 6)
             for func in (save, send, odds):
                 func.assert_not_called()
+
+    def test_equal_league_names_do_not_mix(self):
+        def country(e, name):
+            return {**e, "_league_name": "НХЛ", "_lab_category": name}
+
+        self.sync(
+            [country(self.game, "Чехия")], [country(e, "Беларусь") for e in fixtures()]
+        )
+        self.assertEqual(lab.dashboard({})["games"], 0)
+        self.sync([country(self.game, "Беларусь")])
+        self.assertEqual(lab.dashboard({})["options"], ["Беларусь · НХЛ"])

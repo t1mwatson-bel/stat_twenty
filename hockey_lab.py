@@ -147,6 +147,11 @@ def ingest(db, events, now, parse_date, finished, leagues, window):
             league = str(e.get("_league_name") or "")
             if not any(k.lower() in league.lower() for k in leagues):
                 continue
+            category = e.get("_lab_category")
+            if isinstance(category, dict):
+                category = category.get("name")
+            if isinstance(category, str) and category.strip():
+                league = f"{category.strip()} · {league}"
             dt = parse_date(e)
             h, a = e["home"], e["away"]
             if not dt or any(x is None or x == "" for x in (h.get("id"), a.get("id"))):
