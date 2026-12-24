@@ -1,3 +1,9 @@
 __pycache__/
 *.pyc
 hockey_lab.sqlite3*
+data/
+stats.json*
+predictions.json*
+state.json*
+report.txt
+hockey_model.pkl

@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """Отдельный веб-сервер панели статистики."""
 import os, json
+from hockey_storage import data_file
 from flask import Flask, jsonify, render_template, request
 # =====================================================================
 # ВЕБ-ПАНЕЛЬ (Flask)
 # =====================================================================
 web_app = Flask(__name__)
 
-STATS_FILE_WEB = "stats.json"
+STATS_FILE_WEB = data_file("stats.json")
 START_BANK = 100_000
 FLAT_BET = 1000
 
@@ -15,9 +16,14 @@ FLAT_BET = 1000
 def _load_stats_web():
     try:
         with open(STATS_FILE_WEB, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return []
+            data = json.load(f)
+            if not isinstance(data, list):
+                raise ValueError("invalid stats")
+            return data, ""
+    except FileNotFoundError:
+        return [], "Файл статистики пока не найден. Если до обновления здесь были результаты, проверьте резервную копию stats.json."
+    except (OSError, ValueError):
+        return [], "Не удалось прочитать stats.json. Проверьте файл и права доступа."
 
 
 def _get_odds(s):
@@ -206,6 +212,7 @@ tr:hover td { background: #1f252d; }
     </nav>
     <h1>🏒 Статистика хоккейного бота</h1>
     <div class="subtitle">Флэт-ставка <span id="flat"></span>₽ на событие</div>
+    <p id="fileStatus" role="status" style="color:#f4c578;margin-bottom:12px"></p>
     <div class="cards" id="cards"></div>
     <div class="charts">
         <div class="chart-box"><h3>💰 Профит по дням (накопительно)</h3><canvas id="chartDaily"></canvas></div>
@@ -227,6 +234,7 @@ async function load() {
     const r = await fetch('/api/stats');
     const data = await r.json();
     document.getElementById('flat').textContent = fmt(data.config.flat_bet);
+    document.getElementById('fileStatus').textContent = data.file_status || '';
     const m = data.metrics;
     const cards = [
         { label: 'Всего ставок', value: m.total, cls: '' },
@@ -285,8 +293,9 @@ def lab_page():
 
 @web_app.route("/api/stats")
 def web_api_stats():
-    stats_web = _load_stats_web()
+    stats_web, file_status = _load_stats_web()
     return jsonify({
+        "file_status": file_status,
         "metrics": _calc_metrics(stats_web),
         "by_league": _by_league(stats_web),
         "by_bet_type": _by_bet_type(stats_web),

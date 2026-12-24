@@ -81,10 +81,22 @@ td[data-label]:before{content:attr(data-label);display:block;color:var(--soft);f
 <div>{{ 'Матчей в выборке' if archive else 'В ожидании' }}<strong>{{ games if archive else waiting }}</strong></div></div>
 <p>На один матч может быть несколько прогнозов. Каждый считается отдельно.</p>
 {% if not archive %}
-<p class="info">{% if meta %}Проверка {{ msk(meta.checked) }} МСК · Все лиги · В окне {{ meta.in_window }} · С полной историей {{ meta.ready }}
+<p class="info">{% if meta %}Проверка {{ msk(meta.checked) }} МСК · Все лиги Ruscore · В окне {{ meta.in_window }} · С полной историей {{ meta.ready }}
+{% if meta.feed_status %}<br>Ruscore за сегодня · {{ meta.feed_status }}{% endif %}
+{% if meta.future is defined %} · Предстоит {{ meta.future }}{% endif %}
 {% if not meta.received %}<span class="wait">Нет данных от Ruscore. Повторим запрос в следующем цикле.</span>{% endif %}
 {% else %}Ожидаем первый цикл бота.{% endif %}{% if skipped %} · Вне расчёта {{ skipped }}{% endif %}</p>
-{% if not games %}<p class="info">В журнале пока нет матчей. Для каждой команды нужны 10 завершённых игр в одной лиге. <a href="/lab?mode=archive">Смотреть результаты НХЛ →</a></p>{% endif %}
+{% if meta.future is defined %}
+<div class="headline"><h2>Ближайшие матчи · {{ upcoming|length }}</h2><p>Фиксация за 25–60 минут до старта</p></div>
+{% if upcoming %}
+<div class="box" style="max-height:360px;overflow:auto"><table class="matches">
+<thead><tr><th>Старт, МСК</th><th>Матч</th><th>Статус</th></tr></thead><tbody>
+{% for g in upcoming %}<tr><td>{{ msk(g.start) }}</td><td>{{ g.host }} — {{ g.guest }}<span class="note">{{ g.league }}</span></td>
+<td class="{{ 'muted' if not g.enabled else 'wait' if g.reason.startswith('История') else 'good' }}">{{ g.reason }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p>В последнем ответе нет предстоящих матчей{% if league %} этой лиги{% endif %}.</p>{% endif %}
+{% endif %}
+{% if not games %}<p class="info">Для прогноза нужны 10 завершённых игр каждой команды в этой лиге. <a href="/lab?mode=archive">Смотреть результаты НХЛ →</a></p>{% endif %}
 {% endif %}
 <div class="headline"><h2>Сравнение стратегий</h2><p>Разница с частотой без отбора, п. п.</p></div>
 <div class="box"><table><thead><tr><th>Стратегия</th><th>Расчётов</th><th>Зашло</th><th>Не зашло</th><th>Проход</th><th>Без отбора</th><th>Разница</th></tr></thead>

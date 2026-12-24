@@ -201,3 +201,128 @@ class Laboratory(unittest.TestCase):
         self.assertEqual(lab.dashboard({})["games"], 0)
         self.sync([country(self.game, "Беларусь")])
         self.assertEqual(lab.dashboard({})["options"], ["Беларусь · НХЛ"])
+
+    def test_schedule_includes_outside_window_and_excluded(self):
+        later = event(102, 1, 2, 245)
+        other = event(103, 1, 2, 55)
+        other["_league_name"] = "КХЛ"
+        self.sync(
+            [self.game, other, later, event(104, 1, 2, 20), event(105, 1, 2, -1)],
+            fixtures()[:7],
+        )
+        result = lab.dashboard({})
+        self.assertEqual(result["games"], 0)
+        self.assertEqual(result["meta"]["in_window"], 1)
+        self.assertEqual(result["meta"]["future"], 4)
+        self.assertEqual(result["meta"]["enabled"], 3)
+        self.assertEqual(
+            [x["reason"] for x in result["upcoming"]],
+            [
+                "Окно закрыто",
+                "История 7/10 и 7/10",
+                "Лига вне отбора",
+                "Отбор с 24.12 20:05",
+            ],
+        )
+        self.assertEqual(len(lab.dashboard({"league": "КХЛ"})["upcoming"]), 1)
+        self.assertIn("История 7/10", self.client.get("/lab").get_data(as_text=True))
+
+    def test_next_day_and_sleep(self):
+        with patch.dict(os.environ, BOT_TOKEN="test", CHAT_ID_FOOTBALL="test"):
+            import bot
+        late = NOW.replace(hour=23, minute=35)
+        midnight = event(401, 1, 2, 440)
+        with (
+            patch.object(bot, "datetime", wraps=datetime) as clock,
+            patch.object(
+                bot,
+                "ruscore_history_cache",
+                {"ts": bot.time.time(), "events": fixtures()},
+            ),
+            patch.object(bot, "_lab_history_ts", None),
+            patch.object(bot, "ruscore_get_events", return_value=[midnight]) as feed,
+        ):
+            clock.now.return_value = late
+            clock.fromisoformat.side_effect = datetime.fromisoformat
+            bot.update_lab([])
+            feed.assert_called_once_with(late.date() + timedelta(days=1))
+            self.assertEqual(lab.dashboard({})["games"], 1)
+            clock.now.return_value = NOW.replace(hour=3)
+            other = event(402, 3, 4, -795)
+            other["_league_name"] = "АХЛ"
+            feed.return_value = [other]
+            source = []
+            with patch.object(bot, "predictions", {}):
+                self.assertFalse(bot.is_active_time(source))
+            bot.update_lab(source)
+            self.assertEqual(lab.dashboard({})["meta"]["in_window"], 1)
+
+    def test_data_directory(self):
+        import json
+        from pathlib import Path
+
+        from hockey_storage import data_file, import_existing, save_atomic
+
+        old = os.getcwd()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(os.environ, DATA_DIR=tmp + "/data"),
+        ):
+            try:
+                os.chdir(tmp)
+                Path("stats.json").write_text('[{"gid":"old"}]')
+                import_existing()
+                stats = Path(data_file("stats.json"))
+                self.assertEqual(json.loads(stats.read_text())[0]["gid"], "old")
+                save_atomic(stats, [{"gid": "persistent"}])
+                import_existing()
+                self.assertEqual(json.loads(stats.read_text())[0]["gid"], "persistent")
+                self.assertTrue(Path("stats.json").exists())
+            finally:
+                os.chdir(old)
+
+    def test_feed_error_vs_empty(self):
+        with patch.dict(os.environ, BOT_TOKEN="test", CHAT_ID_FOOTBALL="test"):
+            import bot
+        with (
+            patch.object(bot.requests, "get") as get,
+            patch.object(bot, "_feed_status", {}),
+        ):
+            get.return_value.status_code = 403
+            self.assertEqual(bot.ruscore_get_events(NOW.date()), [])
+            self.assertEqual(bot._feed_status[NOW.date()], "HTTP 403")
+            get.return_value.status_code = 200
+            get.return_value.json.return_value = {"data": []}
+            self.assertEqual(bot.ruscore_get_events(NOW.date()), [])
+            self.assertEqual(bot._feed_status[NOW.date()], "0 игр")
+
+    def test_missing_stats_shown(self):
+        with patch(
+            "web_server.STATS_FILE_WEB",
+            os.path.join(os.path.dirname(os.environ["HOCKEY_LAB_DB"]), "missing.json"),
+        ):
+            data = self.client.get("/api/stats").get_json()
+            self.assertIn("не найден", data["file_status"])
+
+    def test_khl_lab_only(self):
+        with patch.dict(os.environ, BOT_TOKEN="test", CHAT_ID_FOOTBALL="test"):
+            import bot
+        league = "КХЛ 26/27"
+        game = {**self.game, "_league_name": league}
+        history = [{**e, "_league_name": league} for e in fixtures()]
+        with (
+            patch.object(bot, "datetime", wraps=datetime) as clock,
+            patch.object(
+                bot, "ruscore_history_cache", {"ts": bot.time.time(), "events": history}
+            ),
+            patch.object(bot, "_lab_history_ts", None),
+            patch.object(bot, "send_telegram") as send,
+        ):
+            clock.now.return_value = NOW
+            clock.fromisoformat.side_effect = datetime.fromisoformat
+            self.assertEqual(bot.get_today_matches([game]), [])
+            bot.update_lab([game])
+            result = lab.dashboard({"league": league})
+            self.assertEqual(result["games"], 1)
+            self.assertEqual(result["waiting"], 6)
+            send.assert_not_called()

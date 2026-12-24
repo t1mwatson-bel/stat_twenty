@@ -2,6 +2,7 @@
 """Настройки хоккейного бота OLD. Используются имена переменных Bothost."""
 import os
 import pytz
+from hockey_storage import data_file
 
 
 # =====================================================================
@@ -122,10 +123,10 @@ SLEEP_END = 12
 # DATA FILES — существующие имена файлов сохранены
 # =====================================================================
 
-PREDICTIONS_FILE = "predictions.json"
-STATS_FILE = "stats.json"
-REPORT_FILE = "report.txt"
-STATE_FILE = "state.json"
+PREDICTIONS_FILE = data_file("predictions.json")
+STATS_FILE = data_file("stats.json")
+REPORT_FILE = data_file("report.txt")
+STATE_FILE = data_file("state.json")
 
 
 # =====================================================================

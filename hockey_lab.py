@@ -8,6 +8,8 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from hockey_storage import data_file
+
 MSK = timezone(timedelta(hours=3))
 RULES = {
     "over45": ("ТБ 4,5", "Ожидаемый тотал от 5,5"),
@@ -93,7 +95,9 @@ def regulation(event):
 
 
 def connect():
-    db = sqlite3.connect(os.getenv("HOCKEY_LAB_DB", "hockey_lab.sqlite3"), timeout=2)
+    db = sqlite3.connect(
+        os.getenv("HOCKEY_LAB_DB") or data_file("hockey_lab.sqlite3"), timeout=2
+    )
     db.row_factory = sqlite3.Row
     db.executescript("""
         CREATE TABLE IF NOT EXISTS history (
@@ -105,6 +109,7 @@ def connect():
         CREATE TABLE IF NOT EXISTS picks (
             id TEXT, rule TEXT, target INTEGER, hit INTEGER, base_w INTEGER, base_n INTEGER,
             PRIMARY KEY(id, rule));
+        CREATE TABLE IF NOT EXISTS scan (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY, checked INTEGER,
             received INTEGER, in_window INTEGER, ready INTEGER);
     """)
@@ -139,13 +144,16 @@ def unplayed(event, status, label):
     )
 
 
-def ingest(db, events, now, parse_date, finished, leagues, window):
+def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None):
     upcoming = {}
     seen = set()
     for e in events:
         try:
             league = str(e.get("_league_name") or "")
-            if not any(k.lower() in league.lower() for k in leagues):
+            enabled = bool(league) and (
+                leagues is None or any(k.lower() in league.lower() for k in leagues)
+            )
+            if not enabled and schedule is None:
                 continue
             category = e.get("_lab_category")
             if isinstance(category, dict):
@@ -154,12 +162,13 @@ def ingest(db, events, now, parse_date, finished, leagues, window):
                 league = f"{category.strip()} · {league}"
             dt = parse_date(e)
             h, a = e["home"], e["away"]
-            if not dt or any(x is None or x == "" for x in (h.get("id"), a.get("id"))):
+            if not dt:
                 continue
             start = int(dt.timestamp())
-            home, away = str(h["id"]), str(a["id"])
-            if home == away:
-                continue
+            home, away = str(h.get("id") or ""), str(a.get("id") or "")
+            valid = bool(
+                home and away and home != away and h.get("name") and a.get("name")
+            )
             uid = str(e.get("id") or f"{league}|{home}|{away}|{start}")
             status = e.get("status") or {}
             label = (
@@ -185,6 +194,37 @@ def ingest(db, events, now, parse_date, finished, leagues, window):
         if uid in seen:
             continue
         seen.add(uid)
+        if (
+            schedule is not None
+            and start > now
+            and not done
+            and not cancel
+            and not status.get("isLive")
+        ):
+            if not enabled:
+                reason = "Лига вне отбора"
+            elif not valid:
+                reason = "Нет данных команд"
+            elif not unplayed(e, status, label):
+                reason = "Проверьте статус игры"
+            elif db.execute("SELECT 1 FROM games WHERE id=?", (uid,)).fetchone():
+                reason = "Уже в журнале"
+            elif start - now > window[1] * 60:
+                reason = "Отбор с " + msk(start - window[1] * 60)
+            elif start - now < window[0] * 60:
+                reason = "Окно закрыто"
+            else:
+                reason = "Проверка истории"
+            schedule[uid] = {
+                "start": start,
+                "league": league,
+                "host": h.get("name") or "—",
+                "guest": a.get("name") or "—",
+                "reason": reason,
+                "enabled": enabled,
+            }
+        if not valid or not enabled:
+            continue
         if cancel:
             db.execute(
                 "UPDATE games SET state='void' WHERE id=? AND state='pending'", (uid,)
@@ -238,11 +278,16 @@ def settle(db, now):
         )
 
 
-def tick(events, history, now, parse_date, finished, leagues, window=(25, 60)):
+def tick(
+    events, history, now, parse_date, finished, leagues, window=(25, 60), feed_status=""
+):
     stamp = int(now.timestamp())
     with closing(connect()) as db, db:
         # Current responses take priority over yesterday's cached data.
-        candidates = ingest(db, events, stamp, parse_date, finished, leagues, window)
+        schedule = {}
+        candidates = ingest(
+            db, events, stamp, parse_date, finished, leagues, window, schedule
+        )
         if history:
             ingest(db, history, stamp, parse_date, finished, leagues, window)
         db.execute("DELETE FROM history WHERE start<?", (stamp - 120 * 86400,))
@@ -269,7 +314,11 @@ def tick(events, history, now, parse_date, finished, leagues, window=(25, 60)):
                 )
             picks = select(*forms)
             if not picks:
+                schedule[uid]["reason"] = (
+                    f"История {len(forms[0])}/10 и {len(forms[1])}/10"
+                )
                 continue
+            schedule[uid]["reason"] = "В журнале"
             db.execute(
                 """INSERT INTO games(id,league,home,away,host,guest,start,created)
                        VALUES(?,?,?,?,?,?,?,?)""",
@@ -283,6 +332,14 @@ def tick(events, history, now, parse_date, finished, leagues, window=(25, 60)):
         db.execute(
             "INSERT OR REPLACE INTO meta VALUES (1,?,?,?,?)",
             (stamp, len(events), len(candidates), ready),
+        )
+        payload = {
+            "feed_status": feed_status,
+            "upcoming": sorted(schedule.values(), key=lambda g: g["start"]),
+        }
+        db.execute(
+            "INSERT OR REPLACE INTO scan VALUES(1,?)",
+            (json.dumps(payload, ensure_ascii=False),),
         )
         return len(candidates), ready
 
@@ -316,6 +373,7 @@ def dashboard(args):
         status = ""
     summary = defaultdict(lambda: [0] * 6)
     recent, meta = [], {}
+    upcoming = []
     if archive:
         data = json.loads(
             Path(__file__).with_name("nhl_reference.json").read_text(encoding="utf-8")
@@ -332,10 +390,17 @@ def dashboard(args):
     else:
         with closing(connect()) as db:
             meta = dict(db.execute("SELECT * FROM meta").fetchone() or {})
-            options = [
-                r[0]
-                for r in db.execute("SELECT DISTINCT league FROM games ORDER BY league")
-            ]
+            scan = db.execute("SELECT payload FROM scan WHERE id=1").fetchone()
+            if scan:
+                payload = json.loads(scan[0])
+                upcoming = payload["upcoming"]
+                meta["feed_status"] = payload["feed_status"]
+                meta["future"] = len(upcoming)
+                meta["enabled"] = sum(g["enabled"] for g in upcoming)
+            options = sorted(
+                {r[0] for r in db.execute("SELECT DISTINCT league FROM games")}
+                | {g["league"] for g in upcoming}
+            )
             league = args.get("league") if args.get("league") in options else ""
             games = db.execute(
                 "SELECT count(*) FROM games WHERE ?='' OR league=?", (league, league)
@@ -363,6 +428,7 @@ def dashboard(args):
     won = sum(r["wins"] for r in rows)
     return {
         "archive": archive,
+        "upcoming": [g for g in upcoming if not league or g["league"] == league],
         "options": options,
         "league": league,
         "rule": rule,

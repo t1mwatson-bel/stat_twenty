@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import pytz
 from config import *
 from web_server import run_web_panel
+from hockey_storage import import_existing, save_atomic
 
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 print(f"✅ CHAT_ID: {CHAT_ID}", flush=True)
@@ -14,14 +15,24 @@ print("✅ Настройки загружены", flush=True)
 # =====================================================================
 # РАБОТА С ФАЙЛАМИ
 # =====================================================================
+_unreadable = set()
+
 def load_json(path, default):
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    except Exception:
+    except FileNotFoundError:
+        print(f"Нет файла {path}", flush=True)
+        return default
+    except (OSError, ValueError) as exc:
+        _unreadable.add(path)
+        print(f"⚠️ Ошибка чтения {path}: {exc}", flush=True)
         return default
 
 def save_json(path, data):
+    if path in _unreadable:
+        print(f"⚠️ Сохранение отключено до восстановления файла {path} и перезапуска", flush=True)
+        return
     try:
         if os.path.exists(path):
             try:
@@ -32,18 +43,20 @@ def save_json(path, data):
                         f.write(old)
             except Exception:
                 pass
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        save_atomic(path, data)
     except Exception as e:
         print(f"⚠️ Не сохранил {path}: {e}", flush=True)
 
 # ✅ НЕ обнуляем: stats.json, predictions.json, state.json загружаются из существующих
+if __name__ == "__main__":
+    import_existing()
 predictions = load_json(PREDICTIONS_FILE, {})
 if not isinstance(predictions, dict):
     predictions = {}
 
 stats = load_json(STATS_FILE, [])
 if not isinstance(stats, list):
+    _unreadable.add(STATS_FILE)
     stats = []
 
 state = load_json(STATE_FILE, {"last_update_id": 0})
@@ -70,15 +83,15 @@ def get_estimated_odds(gid, bet_type=None):
 # =====================================================================
 # ВРЕМЯ
 # =====================================================================
-def is_active_time():
+def is_active_time(today_feed=None):
     now = datetime.now(MOSCOW_TZ)
     h = now.hour
     if not (SLEEP_START <= h < SLEEP_END):
         return True
-    return has_nhl_activity(now)
+    return has_nhl_activity(now, today_feed)
 
 
-def has_nhl_activity(now):
+def has_nhl_activity(now, today_feed=None):
     now_ts = now.timestamp()
 
     for p in predictions.values():
@@ -103,7 +116,10 @@ def has_nhl_activity(now):
                 return True
 
     try:
-        matches = get_today_matches()
+        events = ruscore_get_today()
+        if today_feed is not None:
+            today_feed.extend(events)
+        matches = get_today_matches(events)
         for m in matches:
             league = m["league"].upper()
             if "NHL" not in league and "НХЛ" not in league:
@@ -130,6 +146,9 @@ def check_total(total_goals, line):
 # =====================================================================
 # RUSCORE API
 # =====================================================================
+_feed_status = {}
+
+
 def ruscore_get_events(date_obj):
     params = {
         "app_id": RUSCORE_APP_ID,
@@ -142,8 +161,13 @@ def ruscore_get_events(date_obj):
     try:
         r = requests.get(RUSCORE_URL, params=params, headers=RUSCORE_HEADERS, timeout=RUSCORE_TIMEOUT)
         if r.status_code != 200:
+            _feed_status[date_obj] = f"HTTP {r.status_code}"
+            print(f"⚠️ Ruscore {date_obj}: HTTP {r.status_code}", flush=True)
             return []
         data = r.json()
+        if not isinstance(data, dict) or not isinstance(data.get("data"), list):
+            _feed_status[date_obj] = "неизвестный формат ответа"
+            return []
         events = []
         for league in data.get("data", []) or []:
             if not isinstance(league, dict):
@@ -155,9 +179,14 @@ def ruscore_get_events(date_obj):
                 event["_league_name"] = league_name
                 event["_lab_category"] = league.get("category")
                 events.append(event)
+        _feed_status[date_obj] = f"{len(events)} игр"
+        if date_obj == datetime.now(MOSCOW_TZ).date():
+            names = sorted({str(e.get("_league_name") or "без названия") for e in events})
+            print(f"🏒 Ruscore до фильтров: {len(events)} игр | лиги: {', '.join(names) or '—'}", flush=True)
         return events
     except Exception as e:
-        print(f"⚠️ Ошибка Ruscore: {e}", flush=True)
+        _feed_status[date_obj] = "ошибка " + type(e).__name__
+        print(f"⚠️ Ruscore {date_obj}: {type(e).__name__}", flush=True)
         return []
 
 def ruscore_get_today():
@@ -727,8 +756,9 @@ def save_report():
 # =====================================================================
 # МАТЧИ
 # =====================================================================
-def get_today_matches():
-    events = ruscore_get_today()
+def get_today_matches(events=None):
+    if events is None:
+        events = ruscore_get_today()
     matches = []
     now = datetime.now(MOSCOW_TZ)
 
@@ -903,14 +933,25 @@ def check_results():
 _lab_history_ts = None
 
 
-def update_lab(events):
+def update_lab(events, *, history_checked=False):
     global _lab_history_ts
     try:
         from hockey_lab import tick
+        now = datetime.now(MOSCOW_TZ)
+        if now.hour == 23:
+            events = events + ruscore_get_events(now.date() + timedelta(days=1))
+        # No league whitelist in the lab. Warm the history before the first window,
+        # without sending any experimental games through the Telegram path.
         cached = ruscore_history_cache
+        if not history_checked and time.time() - cached["ts"] >= RUSCORE_CACHE_SEC and any(
+                (dt := ruscore_get_datetime(e)) and 0 < (dt-now).total_seconds() <= 7200
+                for e in events):
+            ruscore_get_history()
         history = cached["events"] if cached["ts"] != _lab_history_ts else []
-        count, ready = tick(events, history, datetime.now(MOSCOW_TZ), ruscore_get_datetime,
-                            ruscore_is_finished, LEAGUE_KEYWORDS, (SEND_BEFORE_MIN, SEND_BEFORE_MAX))
+        now = datetime.now(MOSCOW_TZ)
+        count, ready = tick(events, history, now, ruscore_get_datetime,
+                            ruscore_is_finished, None, (SEND_BEFORE_MIN, SEND_BEFORE_MAX),
+                            feed_status=_feed_status.get(now.date(), ""))
         _lab_history_ts = cached["ts"]
         print(f"🧪 Лаборатория | в окне {count} | с историей {ready}", flush=True)
     except Exception as exc:
@@ -938,11 +979,12 @@ def monitor():
 
     lab_events = check_results()
 
-    matches = get_today_matches()
+    today_events = ruscore_get_today()
+    matches = get_today_matches(today_events)
     print(f"   📋 Матчей в лигах: {len(matches)}", flush=True)
 
     history_events = ruscore_get_history() if matches else []
-    update_lab(lab_events)
+    update_lab(today_events + lab_events, history_checked=bool(matches))
     if matches:
         if history_events:
             train_from_events(history_events)
@@ -1039,7 +1081,7 @@ def monitor():
 # =====================================================================
 def main():
     print("🚀 ХОККЕЙ ПРЕМАТЧ-БОТ ЗАПУЩЕН", flush=True)
-    print(f"🏒 Лиг: {len(LEAGUE_KEYWORDS)}", flush=True)
+    print(f"🏒 Фильтров Telegram: {len(LEAGUE_KEYWORDS)} | Лаборатория: все лиги Ruscore", flush=True)
     print(f"📊 История: {HISTORY_COUNT} матчей + {H2H_COUNT} личных ({RUSCORE_HISTORY_DAYS} дней)", flush=True)
     print(f"🎯 Порог 'гол в каждом периоде': {PERIOD_THRESHOLD*100:.0f}%", flush=True)
     print(f"⏰ Отправка: за {SEND_BEFORE_MIN}–{SEND_BEFORE_MAX} мин до старта", flush=True)
@@ -1056,13 +1098,20 @@ def main():
         print(f"⚠️ Веб-панель не запустилась: {e}", flush=True)
 
     # ✅ НЕ обнуляем stats.json и state.json — загружаем существующие
-    print(f"📊 Загружено: {len(stats)} записей статистики", flush=True)
+    print(f"📊 Загружено: {len(stats)} записей статистики ({STATS_FILE})", flush=True)
     print(f"📋 Активных прогнозов: {len(predictions)}", flush=True)
 
     while True:
         try:
             now_str = datetime.now(MOSCOW_TZ).strftime('%H:%M')
-            if not is_active_time():
+            today_feed = []
+            if not is_active_time(today_feed):
+                # The night check already loaded today. Keep the lab running without
+                # activating the main Telegram/ML loop for additional leagues.
+                now = datetime.now(MOSCOW_TZ)
+                if now.hour < 6:
+                    today_feed.extend(ruscore_get_events(now.date() - timedelta(days=1)))
+                update_lab(today_feed)
                 print(f"😴 Ночь ({now_str})", flush=True)
                 time.sleep(300)
                 continue
