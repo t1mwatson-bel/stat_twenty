@@ -1,0 +1,60 @@
+{% set live=mode=='priority' %}
+{% if live %}
+<section class="broadcast">
+  <div class="eyebrow">{{ icon('send') }} HOCKEY INTELLIGENCE <span> / </span> TELEGRAM</div>
+  <h1>{{ 'Отправка на паузе' if not sending else 'Канал прогнозов' if priority_count else 'Ждём приоритета' }}</h1>
+  <p>{% if not sending %}Публикации и обновление постов отключены в настройках. Лаборатория продолжает работу.
+  {% elif priority_count %}Опубликуем следующий сигнал подтверждённой стратегии за 25–60 минут до начала игры.
+  {% elif trials %}Кандидаты проходят проверку на новых играх. В канал попадут только сигналы после назначения приоритета.
+  {% else %}Для каждой лиги отбираем стратегию и проверяем её минимум на 20 новых прогнозах. До подтверждения публикаций не будет.{% endif %}</p>
+  <a href="/leagues">Аналитики лиг {{ icon('arrow') }}</a>
+  <div class="orb">{{ icon('send') }}</div>
+</section>
+{% if not fresh %}<p class="notice">{{ 'Последняя проверка ' ~ msk(meta.checked) ~ ' МСК. Данные могут устареть.' if meta.checked else 'Ждём первую проверку расписания.' }}</p>{% endif %}
+<div class="steps">
+  <div><small>01 &nbsp; Все лиги</small><strong>{{ analysts|length }}</strong></div>
+  <div><small>02 &nbsp; Проверка</small><strong>{{ trials }}</strong></div>
+  <div><small>03 &nbsp; Приоритет</small><strong class="green">{{ priority_count }}</strong></div>
+</div>
+{% if leaders %}
+<div class="sectionhead"><h2>Путь в канал</h2><a href="/leagues">Все лиги {{ icon('arrow') }}</a></div>
+<div class="runway">
+{% for a in leaders %}
+<a class="box route" href="/leagues?league={{ a.league|urlencode }}">
+  <div class="inline"><b>{{ a.league|league_title }}</b>{{ stage(a) }}</div>
+  {% if a.priority %}<div class="stepText">{{ rules[a.priority.market][0] }}</div><small>{{ a.priority.mode }} · {{ a.priority.depth }} игр</small>
+  {% elif a.candidate %}<div class="stepText">{{ a.test.n|default(0) }} / 20 <small>прогнозов</small></div>{{ progress(a.test.n|default(0),20) }}
+  {% elif a.count<60 %}<div class="stepText">{{ a.count }} / 60 <small>матчей</small></div>{{ progress(a.count,60) }}
+  {% else %}<div class="stepText">Ищем кандидата</div><small>До пересмотра · {{ [0,a.review+10-a.count]|max }} игр</small>{% endif %}
+</a>
+{% endfor %}
+</div>
+<p class="footnote">60 матчей открывают отбор. Для приоритета нужны проход от 60% и преимущество от 3 п. п. над частотой исхода без отбора.</p>
+{% endif %}
+{% else %}
+<div class="pagehead"><div class="eyebrow">{{ icon('lab') }} Виртуальный режим</div><h1>Классика</h1><p>Прежний алгоритм с исходным списком лиг. Сигналы сохраняются для сравнения без отправки в канал.</p></div>
+{% endif %}
+{% for g in report.issues %}
+<p class="notice">{{ g.host }} — {{ g.guest }} · {% if g.status=='sent' %}Не удалось обновить итог. Повторим редактирование.{% elif g.status=='unknown' %}Доставка не подтверждена. Проверьте канал, повтор отключён во избежание дубля.{% elif g.status=='expired' %}Окно закрыто. Сообщение не доставлено.{% else %}Telegram отклонил сообщение. Повтор возможен только до закрытия окна.{% endif %} {% if g.problem.startswith('HTTP') %}{{ g.problem }}{% endif %}</p>
+{% endfor %}
+<div class="sectionhead"><h2>{{ 'Публикации' if live else 'Прогнозы' }}</h2>
+{% if report.options %}<form><input type="hidden" name="mode" value="{{ mode }}"><select data-auto name="league" aria-label="Лига"><option value="">Все лиги</option>{% for o in report.options %}<option {{ 'selected' if report.league==o }}>{{ o }}</option>{% endfor %}</select><noscript><button>Показать</button></noscript></form>{% endif %}
+</div>
+<div class="stats">{{ stat('Проходимость',report.rate|pct,'По итогам игр','blue') }}{{ stat('Отправлено' if live else 'Записано',report.total,'Без расчёта · ' ~ report.excluded) }}{{ stat('Зашло / Не зашло',report.wins|string ~ ' / ' ~ (report.done-report.wins)|string,'Рассчитано · ' ~ report.done) }}{{ stat('Ожидают',report.waiting,'До финала') }}</div>
+{% if report.recent %}
+<div class="feed">
+{% for g in report.recent %}<article class="box entry">
+  <div class="inline"><small>{{ msk(g.start) }} МСК &nbsp; · &nbsp; {{ g.league }}</small><b>{{ result(g.hit,g.state) }}</b></div>
+  <div class="inline"><b>{{ g.host }} — {{ g.guest }}</b><strong>{{ g.score or '—' }}</strong></div>
+  <div class="inline"><span class="blue">{{ g.forecast }}</span><small>{{ 'Отправлено ' ~ msk(g.sent) if live else 'Запись ' ~ msk(g.created) }}</small></div>
+</article>{% endfor %}</div>
+<p class="footnote">До 50 последних записей. Учитываем основное время. В ожидании, без результата и при отмене матч не влияет на проходимость.</p>
+{% else %}<div class="box empty">{{ icon('send' if live else 'lab') }}<b>{{ 'Публикаций пока нет' if live else 'Пока нет прогнозов' }}</b>{{ 'Здесь появятся сообщения, доставку которых подтвердил Telegram.' if live else 'Ждём подходящий матч в окне отбора.' }}</div>{% endif %}
+{% if report.by_league %}
+<details class="box method pad"><summary>По лигам {{ icon('angle') }}</summary>
+{% for name,counts in report.by_league.items() %}<div class="barrow"><span>{{ name }}</span><small>{{ counts[0] }} / {{ counts[1] }}</small><b>{{ (100*counts[0]/counts[1] if counts[1] else none)|pct }}</b></div>{{ progress(100*counts[0]/counts[1] if counts[1] else 0) }}{% endfor %}</details>
+{% endif %}
+<div class="sectionhead"><h2>На одних и тех же матчах</h2><a href="{{ '/telegram?mode=classic' if live else '/telegram' }}">{{ 'Классика' if live else 'Канал' }} {{ icon('arrow') }}</a></div>
+<div class="box pad">
+{% for name,won in [('Канал',duel.priority),('Классика',duel.classic)] %}<div class="barrow"><span>{{ name }}</span><small>{{ won }} / {{ duel.n }}</small><b>{{ (100*won/duel.n if duel.n else none)|pct }}</b></div>{{ progress(100*won/duel.n if duel.n else 0) }}{% endfor %}
+<p class="footnote">Сравниваем только матчи, где оба алгоритма дали прогноз и получили результат. Исходы могут отличаться.</p></div>

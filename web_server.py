@@ -225,20 +225,26 @@ def web_index():
     from datetime import datetime
     from pathlib import Path
 
+    import hockey_channel as channel
     import hockey_lab
     import intelligence
 
     page = request.path[1:] or "home"
     args = request.args if page == "lab" else {"league": request.args.get("league", "")}
     now = datetime.now(hockey_lab.MSK)
-    data = {"meta": {}}
+    mode = request.args.get("mode", "")
+    if mode not in ("archive", "classic"):
+        mode = "priority"
+    data = {"meta": {}, "mode": mode, "sending": channel.enabled()}
     if page != "telegram":
         try:
-            data = hockey_lab.dashboard(args)
+            data.update(hockey_lab.dashboard(args))
             if page in ("home", "leagues"):
                 selected = request.args.get("league", "") if page == "leagues" else ""
                 with closing(hockey_lab.connect()) as db:
                     intel = intelligence.view(db, data["options"], selected)
+                    if page == "home":
+                        channel.annotate(db, data["upcoming"], intel["analysts"])
                 data.update(intel)
                 if page == "leagues":
                     analyst = next(
@@ -259,7 +265,39 @@ def web_index():
         except (OSError, hockey_lab.sqlite3.Error, ValueError):
             web_app.logger.exception("Hockey lab unavailable")
             return render_template("error.html"), 503
-    if page == "telegram":
+    if page == "telegram" and mode != "archive":
+        try:
+            with closing(hockey_lab.connect()) as db:
+                selection = request.args.get("league", "")
+                data["meta"] = dict(db.execute("SELECT * FROM meta").fetchone() or {})
+                scan = db.execute("SELECT payload FROM scan WHERE id=1").fetchone()
+                payload = json.loads(scan[0]) if scan else {}
+                data["meta"]["adaptive_error"] = payload.get("adaptive_error", False)
+                data["meta"]["feed_status"] = payload.get("feed_status", "")
+                options = {g["league"] for g in payload.get("upcoming", [])}
+                options.update(
+                    r[0] for r in db.execute("SELECT DISTINCT league FROM games")
+                )
+                intel = intelligence.view(db, options)
+                data.update(intel)
+                data["rules"] = hockey_lab.RULES
+                data["report"] = channel.report(db, mode == "classic", selection)
+                if selection and selection not in data["report"]["options"]:
+                    return redirect("/telegram?mode=" + mode)
+                data["duel"] = channel.comparison(db, selection)
+                data["leaders"] = sorted(
+                    intel["analysts"],
+                    key=lambda a: (
+                        a["active"] is None,
+                        a["trial"] is None,
+                        -a["test"].get("n", 0),
+                        -a["count"],
+                    ),
+                )[:4]
+        except (OSError, hockey_lab.sqlite3.Error, ValueError):
+            web_app.logger.exception("Channel data unavailable")
+            data.update(mode="archive", offline=True)
+    if page == "telegram" and data["mode"] == "archive":
         stats, message = _load_stats_web()
         options = sorted({str(r.get("league") or "—") for r in stats})
         selection = request.args.get("league", "")

@@ -2,16 +2,17 @@
 {% block title %}Аналитики лиг{% endblock %}
 {% block body %}
 <div class="pagehead">
-{% if analyst %}<a class="eyebrow" href="/leagues">← Все аналитики</a><h1>{{ analyst.league|league_title }}</h1><p>{{ analyst.league }} · Виртуальный режим</p>
+{% if analyst %}<a class="eyebrow" href="/leagues">← Все аналитики</a><h1>{{ analyst.league|league_title }}</h1><p>{{ analyst.league }} · {{ 'Приоритет для Telegram' if analyst.priority and sending else 'Лаборатория' }}</p>
 {% else %}<div class="eyebrow">{{ icon('layers') }} Адаптивный отбор</div><h1>Аналитики лиг</h1><p>Для каждого чемпионата система отдельно проверяет выбор стратегии и глубину истории.</p>{% endif %}</div>
 {% if not analyst %}
 <div class="stats">{{ stat('Аналитиков',analysts|length,'По одному на лигу') }}{{ stat('Вариантов',profiles,'Для каждой лиги','blue') }}{{ stat('На проверке',trials,'Кандидатов') }}{{ stat('Приоритет',priority_count,'Активных стратегий','green') }}</div>
+<a class="pulse" href="/telegram"><span class="plane">{{ icon('send') }}</span><div class="grow"><b>Когда появится прогноз?</b><small>После отбора на 60 играх нужен успешный тест минимум на 20 новых прогнозах. В канал идёт следующий подходящий матч.</small></div>{{ icon('arrow') }}</a>
 <div class="sectionhead"><h2>Чемпионаты</h2><input type="search" placeholder="Поиск лиги" id="find" aria-label="Поиск лиги"></div>
 <div class="grid">
 {% for a in analysts %}<a href="/leagues?league={{ a.league|urlencode }}" class="box analyst" data-name="{{ a.league }}">
 <div class="inline"><div class="emblem c{{ loop.index0%5 }}">{{ icon('layers') }}</div><b>{{ a.league|league_title }}</b>{{ stage(a) }}</div>
 <small>{{ a.league }}</small>
-<div class="focus">{% if a.priority %}{{ signal(a.priority) }}{% elif a.candidate %}{{ signal(a.candidate) }}{% elif a.count>=60 %}Нет кандидата<small>Ожидаем результаты новых игр</small>{% else %}Набираем историю<small>Нужно 60 матчей с доступной формой</small>{% endif %}</div>
+<div class="focus">{% if a.priority %}{{ signal(a.priority) }}{% elif a.candidate %}{{ signal(a.candidate) }}{% elif a.count>=60 %}Нет кандидата<small>Ожидаем результаты новых игр</small>{% else %}Набираем историю<small>После 60 игр начнётся выбор кандидата</small>{% endif %}</div>
 {% if a.priority %}<div class="inline"><span>После назначения</span><b>{{ a.current.rate|default(none)|pct }} · {{ a.current.n|default(0) }} прогн.</b></div>{{ progress(a.current.rate or 0) }}
 {% elif a.candidate %}<div class="inline"><span>Новые прогнозы</span><b>{{ a.test.n|default(0) }} / 20</b></div>{{ progress(a.test.n|default(0),20) }}
 {% else %}<div class="inline"><span>Матчей в анализе</span><b>{{ a.count }}</b></div>{{ progress(a.count,60) }}{% endif %}
@@ -40,7 +41,7 @@
 <p>Режимы учитывают базовую форму, три свежих матча, площадку, личные встречи, отдых менее 36 часов или более строгий порог. Взвешенные игры получают двойной вес. Короткий отдых снижает оценку команды на 0,25 шайбы и повышает порог по периодам на 5 п. п.</p>
 <p>После 60 матчей каждые 10 игр сравниваем варианты на последних 240 встречах. Нужно от 40 прогнозов, проход от 60% и преимущество от 3 п. п. над частотой того же исхода без отбора. За маленькую выборку снижаем рейтинг.</p>
 <p>Кандидат получает отдельную проверку на 20 новых прогнозах. Если за 80 матчей их не набралось, проверка не пройдена. Для замены действующей стратегии нужны ещё минимум 20 прогнозов действующей за тот же период, преимущество по приросту от 3 п. п. и не меньшая проходимость.</p>
-<p>Если за последние 30 приоритетных прогнозов проход ниже 55% или исчезло преимущество над базой, стратегия снимается. Повторный отбор отклонённого варианта возможен через 40 игр. Все результаты виртуальные. В Telegram эти прогнозы не уходят.</p></details>
+<p>Если за последние 30 приоритетных прогнозов проход ниже 55% или исчезло преимущество над базой, стратегия снимается. Повторный отбор отклонённого варианта возможен через 40 игр. В Telegram попадают только новые сигналы действующего приоритета за 25–60 минут до старта. Кандидаты остаются в лаборатории. <a href="/telegram">Журнал публикаций →</a></p></details>
 <div class="sectionhead"><h2>Прогнозы аналитиков</h2><small>До 50 последних записей · МСК</small></div>
 {% if ledger %}{{ ledger_table(ledger) }}{% else %}<div class="box empty">Здесь появятся прогнозы кандидатов и приоритетных стратегий.</div>{% endif %}
 {% endblock %}

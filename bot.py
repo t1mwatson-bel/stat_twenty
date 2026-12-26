@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Основной цикл хоккейного Telegram-бота OLD."""
+"""Hockey Intelligence — основной цикл и архив прежнего алгоритма."""
+from contextlib import closing
 import os, sys, re, json, hashlib, requests, time, threading
 from datetime import datetime, timedelta
 import pytz
 from config import *
 from web_server import run_web_panel
 from hockey_storage import import_existing, save_atomic
+import hockey_channel as channel
+import hockey_lab
 
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 print(f"✅ CHAT_ID: {CHAT_ID}", flush=True)
@@ -613,21 +616,21 @@ def format_result_msg(base_text, final_score, total_goals, period_goals_arr, out
 def send_telegram(text):
     try:
         r = requests.post(API + "/sendMessage",
-                          json={"chat_id": CHAT_ID, "text": text, "parse_mode": "HTML"})
+                          json={"chat_id": CHAT_ID, "text": text, "parse_mode": "HTML"}, timeout=(4,10))
         if r.status_code == 200:
             return r.json()["result"]["message_id"]
     except Exception as e:
-        print(f"❌ TG send: {e}", flush=True)
+        print(f"❌ TG send: {type(e).__name__}", flush=True)
     return None
 
 def edit_telegram(message_id, text):
     try:
         r = requests.post(API + "/editMessageText",
                           json={"chat_id": CHAT_ID, "message_id": message_id,
-                                "text": text, "parse_mode": "HTML"})
-        return r.status_code == 200
+                                "text": text, "parse_mode": "HTML"}, timeout=(4,10))
+        return r.status_code == 200 or (r.status_code == 400 and "message is not modified" in r.text.lower())
     except Exception as e:
-        print(f"❌ TG edit: {e}", flush=True)
+        print(f"❌ TG edit: {type(e).__name__}", flush=True)
         return False
 
 def get_updates():
@@ -646,13 +649,13 @@ def get_updates():
             return []
         return result
     except Exception as e:
-        print(f"❌ TG updates: {e}", flush=True)
+        print(f"❌ TG updates: {type(e).__name__}", flush=True)
         return []
 
 # =====================================================================
 # /stats
 # =====================================================================
-def build_stats_short():
+def build_legacy_stats_short():
     if not stats:
         return "📊 Статистика пока пуста."
 
@@ -819,8 +822,15 @@ def check_results():
         by_key[f"{a}|{h}"] = event
 
     checked = 0
+    removed = False
     for gid in list(predictions.keys()):
         pred = predictions[gid]
+        # An unsent legacy prediction can never be published or counted as a post.
+        if not pred.get("message_id"):
+            if pred.get("send_max_ts",0)<now.timestamp():
+                predictions.pop(gid,None)
+                removed = True
+            continue
         start_dt = pred.get("start_dt_dt")
         if isinstance(start_dt, str):
             try:
@@ -846,10 +856,7 @@ def check_results():
             continue
 
         if not ruscore_is_finished(event):
-            if now > max_wait:
-                pass
-            else:
-                continue
+            continue
 
         overall, periods = ruscore_get_score(event)
         if overall is None:
@@ -876,8 +883,7 @@ def check_results():
         if bet_type == "period":
             p1, p2, p3 = periods.get(1), periods.get(2), periods.get(3)
             if not (p1 and p2 and p3):
-                print(f"   ⚠️ {pred['match']}: нет всех 3 периодов, пропуск", flush=True)
-                predictions.pop(gid, None)
+                print(f"   ⚠️ {pred['match']}: ждём все 3 периода", flush=True)
                 continue
             ok = (p1[0]+p1[1] > 0) and (p2[0]+p2[1] > 0) and (p3[0]+p3[1] > 0)
             outcome = "win" if ok else "lose"
@@ -891,7 +897,8 @@ def check_results():
             pred["base_text"], final_score, total_goals,
             period_arr, outcome, bet_type, line
         )
-        edit_telegram(pred["message_id"], result_text)
+        if not edit_telegram(pred["message_id"], result_text):
+            continue
 
         entry = {
             "date": now.strftime("%Y-%m-%d %H:%M"),
@@ -924,8 +931,9 @@ def check_results():
         emoji = {"win": "✅", "lose": "❌", "refund": "🔄"}.get(outcome, "?")
         print(f"   🏁 {pred['match']} | {final_score} | {emoji} ({outcome})", flush=True)
 
-    if checked:
+    if checked or removed:
         save_json(PREDICTIONS_FILE, predictions)
+    if checked:
         save_report()
     return events
 
@@ -933,29 +941,107 @@ def check_results():
 _lab_history_ts = None
 
 
-def update_lab(events, *, history_checked=False):
+def build_stats_short():
+    return channel.summary()
+
+
+def classic_gid(game):
+    return (
+        f"{ruscore_normalize_team(game[4])}|{ruscore_normalize_team(game[5])}|{game[6]}"
+    )
+
+
+def record_classic(batch, matches, history_events):
+    """Keep the original model and its whitelist in a separate comparison ledger."""
+    allowed = {m["gid"] for m in matches}
+    if not allowed or not batch or not history_events:
+        return
+    with closing(hockey_lab.connect()) as db:
+        channel.init(db)
+        games = [
+            g
+            for g in batch.values()
+            if classic_gid(g) in allowed
+            and not db.execute(
+                "SELECT 1 FROM hi_classic WHERE id=?", (g[0],)
+            ).fetchone()
+        ]
+        if not games:
+            return
+        train_from_events(history_events)
+        history = build_team_history(history_events)
+        h2h_index = build_h2h_index(history_events)
+        name_index = build_name_index(history_events)
+        for game in games:
+            bet = predictions.get(classic_gid(game))
+            if not bet:
+                analysis = analyze(game[4], game[5], history, h2h_index, name_index)
+                bet = decide_bet(analysis) if analysis else None
+            if (
+                bet
+                and SEND_BEFORE_MIN * 60
+                <= game[6] - datetime.now(MOSCOW_TZ).timestamp()
+                <= SEND_BEFORE_MAX * 60
+            ):
+                with db:
+                    channel.classic_pick(db, game, bet)
+
+
+def update_lab(events):
     global _lab_history_ts
     try:
-        from hockey_lab import tick
         now = datetime.now(MOSCOW_TZ)
         if now.hour == 23:
             events = events + ruscore_get_events(now.date() + timedelta(days=1))
-        # No league whitelist in the lab. Warm the history before the first window,
-        # without sending any experimental games through the Telegram path.
+        # Warm the history for all leagues before the first window.
         cached = ruscore_history_cache
-        if not history_checked and time.time() - cached["ts"] >= RUSCORE_CACHE_SEC and any(
-                (dt := ruscore_get_datetime(e)) and 0 < (dt-now).total_seconds() <= 7200
-                for e in events):
+        if time.time() - cached["ts"] >= RUSCORE_CACHE_SEC and any(
+            (dt := ruscore_get_datetime(e)) and 0 < (dt - now).total_seconds() <= 7200
+            for e in events
+        ):
             ruscore_get_history()
         history = cached["events"] if cached["ts"] != _lab_history_ts else []
         now = datetime.now(MOSCOW_TZ)
-        count, ready = tick(events, history, now, ruscore_get_datetime,
-                            ruscore_is_finished, None, (SEND_BEFORE_MIN, SEND_BEFORE_MAX),
-                            feed_status=_feed_status.get(now.date(), ""))
+        batch = {}
+        count, ready = hockey_lab.tick(
+            events,
+            history,
+            now,
+            ruscore_get_datetime,
+            ruscore_is_finished,
+            None,
+            (SEND_BEFORE_MIN, SEND_BEFORE_MAX),
+            feed_status=_feed_status.get(now.date(), ""),
+            batch=batch,
+        )
         _lab_history_ts = cached["ts"]
         print(f"🧪 Лаборатория | в окне {count} | с историей {ready}", flush=True)
     except Exception as exc:
         print(f"⚠️ Лаборатория хоккея: {exc}", flush=True)
+        return {}
+    try:
+        # A legacy message already in the channel has precedence during migration.
+        if PREDICTIONS_FILE in _unreadable:
+            print(
+                "⚠️ Публикации приостановлены до восстановления прежнего журнала",
+                flush=True,
+            )
+            batch = {}
+        allowed = {
+            uid: g
+            for uid, g in batch.items()
+            if not predictions.get(classic_gid(g), {}).get("message_id")
+        }
+        channel.dispatch(
+            allowed,
+            API,
+            CHAT_ID,
+            (SEND_BEFORE_MIN, SEND_BEFORE_MAX),
+            clock=lambda: datetime.now(MOSCOW_TZ).timestamp(),
+        )
+    except Exception as exc:
+        print(f"⚠️ Telegram приоритеты: {type(exc).__name__}", flush=True)
+    return batch
 
 
 # =====================================================================
@@ -971,9 +1057,11 @@ def monitor():
             if not isinstance(u, dict):
                 continue
             state["last_update_id"] = u.get("update_id", state.get("last_update_id", 0))
-            msg = u.get("message") or {}
+            msg = u.get("message") or u.get("channel_post") or {}
             text = (msg.get("text") or "").strip().lower()
-            if text.startswith("/stats"):
+            if text.split("@")[0] == "/stats" and str(
+                (msg.get("chat") or {}).get("id")
+            ) == str(CHAT_ID):
                 send_telegram(build_stats_short())
         save_json(STATE_FILE, state)
 
@@ -981,114 +1069,33 @@ def monitor():
 
     today_events = ruscore_get_today()
     matches = get_today_matches(today_events)
-    print(f"   📋 Матчей в лигах: {len(matches)}", flush=True)
-
-    history_events = ruscore_get_history() if matches else []
-    update_lab(today_events + lab_events, history_checked=bool(matches))
-    if matches:
-        if history_events:
-            train_from_events(history_events)
-            history = build_team_history(history_events)
-            h2h_index = build_h2h_index(history_events)
-            name_index = build_name_index(history_events)
-
-            new_preds = 0
-            for m in matches:
-                gid = m["gid"]
-                if gid in predictions:
-                    continue
-
-                analysis = analyze(m["team1"], m["team2"], history, h2h_index, name_index)
-                if not analysis:
-                    continue
-
-                bet = decide_bet(analysis)
-                if not bet:
-                    continue
-
-                odds = None
-                try:
-                    odds = xbet_get_odds_for_bet(
-                        m["team1"], m["team2"],
-                        bet["bet_type"], bet.get("line"),
-                        league_name=m["league"], start_dt=m["start_dt"]
-                    )
-                except Exception as e:
-                    print(f"   ⚠️ 1xBet odds: {e}", flush=True)
-
-                predictions[gid] = {
-                    "gid": gid,
-                    "league": m["league"],
-                    "match": m["match"],
-                    "team1": m["team1"],
-                    "team2": m["team2"],
-                    "start_str": m["start_str"],
-                    "start_dt_dt": m["start_dt"].isoformat(),
-                    "send_min_ts": (m["start_dt"] - timedelta(minutes=SEND_BEFORE_MAX)).timestamp(),
-                    "send_max_ts": (m["start_dt"] - timedelta(minutes=SEND_BEFORE_MIN)).timestamp(),
-                    "lookup_key": f"{ruscore_normalize_team(m['team1'])}|{ruscore_normalize_team(m['team2'])}",
-                    "bet_type": bet["bet_type"],
-                    "line": bet.get("line"),
-                    "confidence": bet["confidence"],
-                    "period_pct": analysis["period_pct"],
-                    "expected_total": analysis["expected_total"],
-                    "h2h_matches": analysis["h2h_matches"],
-                    "base_text": format_prediction(m, analysis, bet),
-                    "message_id": None,
-                    "odds": odds,
-                }
-                new_preds += 1
-
-                if bet["bet_type"] == "period":
-                    bet_desc = f"Гол в каждом периоде {bet['confidence']:.0f}%"
-                else:
-                    bet_desc = f"ТБ {bet['line']} ({bet['confidence']:.0f}%)"
-                if bet["bet_type"] == "total":
-                    odds_str = (
-                        f" | кэф ТБ {bet['line']}: {odds}"
-                        if odds else f" | кэф ТБ {bet['line']}: не найден"
-                    )
-                else:
-                    odds_str = f" | кэф не найден" if odds is None else f" | кэф {odds}"
-                print(f"   📝 {m['match']} | {bet_desc}{odds_str}", flush=True)
-
-            if new_preds:
-                save_json(PREDICTIONS_FILE, predictions)
-
-    now_ts = time.time()
-    sent_now = 0
-    for gid, p in list(predictions.items()):
-        if p.get("message_id"):
-            continue
-        if p["send_min_ts"] <= now_ts <= p["send_max_ts"]:
-            msg_id = send_telegram(p["base_text"])
-            if msg_id:
-                p["message_id"] = msg_id
-                sent_now += 1
-                print(f"   📤 {p['match']}", flush=True)
-                time.sleep(1)
-        elif now_ts > p["send_max_ts"]:
-            predictions.pop(gid, None)
-
-    if sent_now:
-        save_json(PREDICTIONS_FILE, predictions)
-
-    print(f"   ✅ активных: {len(predictions)}, отправлено: {sent_now}", flush=True)
+    print(f"   📋 Для сравнения по старым фильтрам: {len(matches)}", flush=True)
+    # Only the fresh schedule may authorize a post. The earlier feed supplies finals.
+    extra = [
+        e
+        for e in lab_events
+        if ruscore_is_finished(e)
+        or ((dt := ruscore_get_datetime(e)) and dt.date() < now.date())
+    ]
+    batch = update_lab(today_events + extra)
+    if batch and matches:
+        record_classic(batch, matches, ruscore_history_cache["events"])
 
 
 # =====================================================================
 # MAIN
 # =====================================================================
 def main():
-    print("🚀 ХОККЕЙ ПРЕМАТЧ-БОТ ЗАПУЩЕН", flush=True)
-    print(f"🏒 Фильтров Telegram: {len(LEAGUE_KEYWORDS)} | Лаборатория: все лиги Ruscore", flush=True)
-    print(f"📊 История: {HISTORY_COUNT} матчей + {H2H_COUNT} личных ({RUSCORE_HISTORY_DAYS} дней)", flush=True)
-    print(f"🎯 Порог 'гол в каждом периоде': {PERIOD_THRESHOLD*100:.0f}%", flush=True)
-    print(f"⏰ Отправка: за {SEND_BEFORE_MIN}–{SEND_BEFORE_MAX} мин до старта", flush=True)
-    print(f"🏁 Проверка: через {CHECK_AFTER_HOURS} ч после старта", flush=True)
-    print(f"🌙 Ночью: просыпается под NHL", flush=True)
-    print(f"💰 Кэфы: с 1xBet", flush=True)
-    print(f"📈 Тоталы: {TOTAL_LINES}", flush=True)
+    print("🚀 HOCKEY INTELLIGENCE · ПРЕМАТЧ", flush=True)
+    print("🏒 Все лиги Ruscore · Классика отдельно", flush=True)
+    print(
+        f"📨 Только приоритеты · {'включено' if channel.enabled() else 'пауза'}",
+        flush=True,
+    )
+    print(
+        f"⏰ Отправка за {SEND_BEFORE_MIN}–{SEND_BEFORE_MAX} мин до старта", flush=True
+    )
+    print("🏁 Подтверждённый финал · три периода", flush=True)
     print("=" * 60, flush=True)
 
     try:
@@ -1099,20 +1106,21 @@ def main():
 
     # ✅ НЕ обнуляем stats.json и state.json — загружаем существующие
     print(f"📊 Загружено: {len(stats)} записей статистики ({STATS_FILE})", flush=True)
-    print(f"📋 Активных прогнозов: {len(predictions)}", flush=True)
+    print(f"📋 В старом журнале: {len(predictions)}", flush=True)
 
     while True:
         try:
-            now_str = datetime.now(MOSCOW_TZ).strftime('%H:%M')
+            now_str = datetime.now(MOSCOW_TZ).strftime("%H:%M")
             today_feed = []
             if not is_active_time(today_feed):
-                # The night check already loaded today. Keep the lab running without
-                # activating the main Telegram/ML loop for additional leagues.
+                # The priority channel uses all leagues around the clock.
                 now = datetime.now(MOSCOW_TZ)
                 if now.hour < 6:
-                    today_feed.extend(ruscore_get_events(now.date() - timedelta(days=1)))
+                    today_feed.extend(
+                        ruscore_get_events(now.date() - timedelta(days=1))
+                    )
                 update_lab(today_feed)
-                print(f"😴 Ночь ({now_str})", flush=True)
+                print(f"🌙 Ночной отбор приоритетов ({now_str})", flush=True)
                 time.sleep(300)
                 continue
 
@@ -1125,8 +1133,10 @@ def main():
         except Exception as e:
             print(f"❌ {e}", flush=True)
             import traceback
+
             traceback.print_exc()
             time.sleep(30)
+
 
 if __name__ == "__main__":
     main()

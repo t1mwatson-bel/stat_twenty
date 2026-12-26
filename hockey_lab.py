@@ -205,6 +205,12 @@ def prematch_block(event, status, label):
 def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None):
     upcoming = {}
     seen = set()
+    classic = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hi_classic'"
+    ).fetchone()
+    adaptive = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hi_games'"
+    ).fetchone()
     for e in events:
         try:
             league = str(e.get("_league_name") or "")
@@ -282,6 +288,7 @@ def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None
             else:
                 reason = "Проверка истории"
             schedule[uid] = {
+                "uid": uid,
                 "start": start,
                 "league": league,
                 "host": h.get("name") or "—",
@@ -291,14 +298,19 @@ def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None
             }
         if not valid or not enabled:
             continue
-        if cancel:
-            if db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hi_games'"
-            ).fetchone():
+        # A confirmed postponement or a moved start invalidates an already frozen pick.
+        if cancel or (schedule is not None and not done and start > now and not block):
+            if adaptive:
                 db.execute(
-                    "UPDATE hi_games SET state='void' WHERE id=? AND state='pending'",
-                    (uid,),
+                    "UPDATE hi_games SET state='void' WHERE id=? AND state IN ('pending','missing') AND (? OR start!=?)",
+                    (uid, cancel, start),
                 )
+            if classic:
+                db.execute(
+                    "UPDATE hi_classic SET state='void' WHERE id=? AND state IN ('pending','missing') AND (? OR start!=?)",
+                    (uid, cancel, start),
+                )
+        if cancel:
             db.execute(
                 "UPDATE games SET state='void' WHERE id=? AND state='pending'", (uid,)
             )
@@ -352,7 +364,16 @@ def settle(db, now):
 
 
 def tick(
-    events, history, now, parse_date, finished, leagues, window=(25, 60), feed_status=""
+    events,
+    history,
+    now,
+    parse_date,
+    finished,
+    leagues,
+    window=(25, 60),
+    feed_status="",
+    *,
+    batch=None,
 ):
     stamp = int(now.timestamp())
     with closing(connect()) as db, db:
@@ -388,8 +409,11 @@ def tick(
             logging.getLogger(__name__).exception("Ошибка адаптации лиг")
         finally:
             db.execute("RELEASE adaptive")
+        if batch is not None and not adaptive_error:
+            batch.update(candidates)
         ready = 0
         for uid, game in candidates.items():
+            schedule[uid]["in_window"] = True
             if db.execute("SELECT 1 FROM games WHERE id=?", (uid,)).fetchone():
                 ready += 1
                 continue

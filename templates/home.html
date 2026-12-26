@@ -10,6 +10,7 @@
 <div><strong>{{ meta.in_window|default(0) }}</strong>На отборе</div>
 </div>
 </section>
+<a class="pulse" href="/telegram"><span class="plane">{{ icon('send') }}</span><div class="grow"><b>Telegram · {{ 'Пауза' if not sending else 'Только приоритетные прогнозы' }}</b><small>Лиг с приоритетом · {{ priority_count }} &nbsp; На проверке · {{ trials }}</small></div><span class="cta">Журнал</span>{{ icon('arrow') }}</a>
 <div class="split">
 <section>
 <div class="sectionhead"><h2>Ближайшие матчи</h2><form>

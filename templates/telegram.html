@@ -2,9 +2,16 @@
 {% block title %}Telegram{% endblock %}
 {% macro rub(value) %}{{ '{:,.0f}'.format(value).replace(',',' ') }} ₽{% endmacro %}
 {% block body %}
-<div class="pagehead"><div class="eyebrow">{{ icon('send') }} Основной бот</div><h1>Статистика Telegram</h1><p>Здесь собраны результаты основного алгоритма. Лаборатория учитывается отдельно.</p></div>
+<div class="tabs channelTabs">
+{% for key,path,text in [('priority','/telegram','Канал'),('classic','/telegram?mode=classic','Классика'),('archive','/telegram?mode=archive','Архив')] %}<a href="{{ path }}" class="{{ 'on' if mode==key }}">{{ text }}</a>{% endfor %}
+</div>
+{% if mode!='archive' %}
+{% include 'channel.html' %}
+{% else %}
+{% if offline %}<p class="notice">База публикаций временно недоступна. Показываем архив.</p>{% endif %}
+<div class="pagehead"><div class="eyebrow">{{ icon('clock') }} Архив Telegram</div><h1>Прежние публикации</h1><p>Здесь сохранены результаты бота до перехода на приоритеты. Новые публикации учитываются в разделе «Канал».</p></div>
 {% if file_status %}<p class="notice">{{ file_status }}</p>{% endif %}
-<div class="sectionhead"><h2>Результаты</h2><form><select name="league" aria-label="Лига" data-auto><option value="">Все лиги</option>{% for o in options %}<option {{ 'selected' if o==league }}>{{ o }}</option>{% endfor %}</select><noscript><button>Показать</button></noscript></form></div>
+<div class="sectionhead"><h2>Результаты</h2><form><input type="hidden" name="mode" value="archive"><select name="league" aria-label="Лига" data-auto><option value="">Все лиги</option>{% for o in options %}<option {{ 'selected' if o==league }}>{{ o }}</option>{% endfor %}</select><noscript><button>Показать</button></noscript></form></div>
 <div class="stats">{{ stat('Проходимость',(report.winrate if report.total else none)|pct,'Из всех записей','blue') }}{{ stat('Прогнозов',report.total) }}{{ stat('Зашло / Не зашло',report.wins|string ~ ' / ' ~ report.loses|string) }}{{ stat('Возвратов',report.refunds) }}</div>
 {% if report.total %}
 <div class="sectionhead"><h2>По чемпионатам</h2></div>
@@ -23,4 +30,5 @@
 <div class="tablewrap"><table><thead><tr><th>Дата, МСК</th><th>Матч</th><th>Прогноз</th><th>Кэф</th><th>Счёт</th><th>Периоды</th><th>Итог</th></tr></thead><tbody>
 {% for g in predictions %}<tr><td>{{ g.date }}</td><td>{{ g.match }}<small>{{ g.league }}</small></td><td>{{ 'ТБ ' ~ g.line if g.bet_type=='total' else 'Гол в каждом периоде' }}</td><td>{{ g.odds or '—' }}</td><td>{{ g.final_score }}</td><td>{{ (g.period_goals or [])|join(' / ') }}</td><td class="{{ 'green' if g.outcome=='win' else 'red' if g.outcome=='lose' }}">{{ {'win':'Зашло','lose':'Не зашло','refund':'Возврат'}.get(g.outcome,'—') }}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<div class="box empty">Результаты появятся после расчёта первых прогнозов основного бота.</div>{% endif %}
+{% endif %}
 {% endblock %}

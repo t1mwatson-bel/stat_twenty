@@ -167,7 +167,7 @@ class LeagueTests(unittest.TestCase):
             patch.object(lab, "connect", side_effect=AssertionError),
             patch.object(web_server, "_load_stats_web", return_value=([], "")),
         ):
-            self.assertEqual(self.client.get("/telegram").status_code, 200)
+            self.assertEqual(self.client.get("/telegram?mode=archive").status_code, 200)
             self.assertEqual(self.client.get("/lab?mode=archive").status_code, 200)
 
 

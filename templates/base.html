@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#090e16">
 <title>{% block title %}Обзор{% endblock %} · Hockey Intelligence</title>
 <link rel="icon" href="/static/mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/arena.css?v=1">
+<link rel="stylesheet" href="/static/arena.css?v=2">
 <script defer src="/static/interface.js?v=1"></script>
 </head>
 <body>
@@ -27,7 +27,7 @@
 <article class="fixture" data-league="{{ g.league }}">
 <div class="kick"><b>{{ msk(g.start)[6:] }}</b><small>{{ msk(g.start)[:5] }}</small></div>
 <div class="duel"><small>{{ g.league|league_title }}</small><div class="teams"><span>{{ badge(g.host) }}{{ g.host }}</span><i>—</i><span>{{ badge(g.guest) }}{{ g.guest }}</span></div></div>
-<div class="reason {{ 'green' if 'журнале' in g.reason else 'amber' if g.reason.startswith('История') else '' }}">{{ g.reason.replace('Отбор с ' + msk(g.start)[:5] + ' ', 'Отбор с ') }}</div>
+<div class="reason {{ 'green' if 'журнале' in g.reason else 'amber' if g.reason.startswith('История') else '' }}">{{ g.reason.replace('Отбор с ' + msk(g.start)[:5] + ' ', 'Отбор с ') }}{% if g.post %}<small class="{{ 'green' if g.post=='В Telegram' else 'blue' }}">{{ icon('send') }} {{ g.post }}</small>{% endif %}</div>
 <a class="circle" aria-label="Аналитик {{ g.league }}" href="{{ '/leagues?league=' ~ (g.league|urlencode) }}">{{ icon('arrow') }}</a>
 </article>{% endfor %}</div>
 {% endmacro %}
