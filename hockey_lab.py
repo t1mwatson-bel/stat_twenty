@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
@@ -202,6 +203,19 @@ def prematch_block(event, status, label):
     return ""
 
 
+def night_nhl(league, start):
+    name = league.split(" · ")[-1]
+    return bool(re.search(r"\b(?:НХЛ|NHL)\b", name, re.I)) and datetime.fromtimestamp(start, MSK).hour < 10
+
+
+def publication_window(league, start, now, window):
+    if night_nhl(league, start):
+        local = datetime.fromtimestamp(now, MSK)
+        tomorrow = local.date() + timedelta(days=1)
+        return 12 <= local.hour < 20 and datetime.fromtimestamp(start, MSK).date() == tomorrow
+    return window[0] * 60 <= start - now <= window[1] * 60
+
+
 def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None):
     upcoming = {}
     seen = set()
@@ -258,6 +272,7 @@ def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None
         if uid in seen:
             continue
         seen.add(uid)
+        early = night_nhl(league, start) and publication_window(league, start, now, window)
         block = (
             prematch_block(e, status, label)
             if start > now and not done and not cancel
@@ -279,6 +294,8 @@ def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None
                 if status.get("label"):
                     reason += " · " + str(status["label"])[:40]
 
+            elif early:
+                reason = "Дневной отбор НХЛ"
             elif db.execute("SELECT 1 FROM games WHERE id=?", (uid,)).fetchone():
                 reason = "Уже в журнале"
             elif start - now > window[1] * 60:
@@ -332,7 +349,7 @@ def ingest(db, events, now, parse_date, finished, leagues, window, schedule=None
                 )
         elif (
             not done
-            and window[0] * 60 <= start - now <= window[1] * 60
+            and (early or window[0] * 60 <= start - now <= window[1] * 60)
             and not block
             and h.get("name")
             and a.get("name")
@@ -411,9 +428,14 @@ def tick(
             db.execute("RELEASE adaptive")
         if batch is not None and not adaptive_error:
             batch.update(candidates)
+        for uid, game in candidates.items():
+            if game[6]-stamp > window[1]*60:
+                schedule[uid]["in_window"] = True
+        candidates = {k:g for k,g in candidates.items() if g[6]-stamp <= window[1]*60}
         ready = 0
         for uid, game in candidates.items():
             schedule[uid]["in_window"] = True
+
             if db.execute("SELECT 1 FROM games WHERE id=?", (uid,)).fetchone():
                 ready += 1
                 continue

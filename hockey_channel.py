@@ -184,7 +184,7 @@ def telegram(api, chat, text, message_id=None):
 
 def eligible(db, game, now, window):
     uid, league, home, away, _, _, start, _ = game
-    if not window[0] * 60 <= start - now <= window[1] * 60:
+    if not lab.publication_window(league, start, now, window):
         return None
     row = db.execute(
         """SELECT * FROM hi_games WHERE id=? AND source='forward'
@@ -413,6 +413,8 @@ def annotate(db, upcoming, analysts):
             }[row["delivery"]]
         elif not enabled():
             g["post"] = "Отправка на паузе"
+        elif lab.night_nhl(g["league"],g["start"]) and not lab.publication_window(g["league"],g["start"],int(time.time()),(25,60)):
+            g["post"]="Дневное окно закрыто"
         elif not stage["priority"]:
             if stage["candidate"]:
                 g["post"] = f"Проверка · {stage['test'].get('n', 0)}/20"

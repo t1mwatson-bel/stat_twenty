@@ -996,7 +996,8 @@ def update_lab(events):
         # Warm the history for all leagues before the first window.
         cached = ruscore_history_cache
         if time.time() - cached["ts"] >= RUSCORE_CACHE_SEC and any(
-            (dt := ruscore_get_datetime(e)) and 0 < (dt - now).total_seconds() <= 7200
+            (dt := ruscore_get_datetime(e)) and (0 < (dt - now).total_seconds() <= 7200 or
+                hockey_lab.publication_window(str(e.get("_league_name") or ""),dt.timestamp(),now.timestamp(),(SEND_BEFORE_MIN,SEND_BEFORE_MAX)))
             for e in events
         ):
             ruscore_get_history()
@@ -1077,6 +1078,16 @@ def monitor():
         if ruscore_is_finished(e)
         or ((dt := ruscore_get_datetime(e)) and dt.date() < now.date())
     ]
+    # Tomorrow is a distinct Ruscore date in Moscow. Keep tracking changes
+    # after publication until the normal 23:00 scan takes over.
+    if 12 <= now.hour < 23:
+        tomorrow = now.date() + timedelta(days=1)
+        for event in ruscore_get_events(tomorrow):
+            dt = ruscore_get_datetime(event)
+            if dt and dt.date() == tomorrow and hockey_lab.night_nhl(
+                str(event.get("_league_name") or ""), dt.timestamp()
+            ):
+                extra.append(event)
     batch = update_lab(today_events + extra)
     if batch and matches:
         record_classic(batch, matches, ruscore_history_cache["events"])
@@ -1093,7 +1104,7 @@ def main():
         flush=True,
     )
     print(
-        f"⏰ Отправка за {SEND_BEFORE_MIN}–{SEND_BEFORE_MAX} мин до старта", flush=True
+        f"⏰ Ночная НХЛ 12–20 МСК накануне · остальные за {SEND_BEFORE_MIN}–{SEND_BEFORE_MAX} мин до старта", flush=True
     )
     print("🏁 Подтверждённый финал · три периода", flush=True)
     print("=" * 60, flush=True)

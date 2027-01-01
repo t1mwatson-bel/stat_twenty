@@ -220,7 +220,7 @@ class Channel(unittest.TestCase):
             patch.object(
                 self.bot,
                 "ruscore_get_events",
-                side_effect=[[self.game], [], [self.game]],
+                side_effect=[[self.game], [], [self.game], []],
             ),
             patch.object(self.bot, "train_from_events"),
             patch.object(self.bot, "analyze", return_value={"a": 1}),
@@ -325,6 +325,38 @@ class Channel(unittest.TestCase):
         self.post.assert_not_called()
         self.assertEqual(channel.report(self.db, True)["wins"], 1)
         self.assertEqual(channel.report(self.db)["total"], 0)
+
+    def test_nhl_next_day_scan_and_no_night_repeat(self):
+        self.assign()
+        game=event(111,1,2,600)  # 17:00 -> 03:00 next day
+        with patch.object(self.bot,"get_updates",return_value=[]), patch.object(
+            self.bot,"ruscore_get_events",side_effect=[[],[],[],[game]]*2) as feed:
+            self.bot.monitor()
+            self.bot.monitor()
+            feed.assert_called_with(NOW.date()+timedelta(days=1))
+        self.post.assert_called_once()
+        self.assertIn("25.12 03:00",self.post.call_args.kwargs["json"]["text"])
+        self.assertEqual(lab.dashboard({})["games"],0)
+        self.sync(9.25,game)
+        self.post.assert_called_once()
+        self.sync(14,event(111,1,2,600,[(1,0),(1,1),(0,1)]))
+        self.assertEqual(channel.report(self.db)["wins"],1)
+
+    def test_night_no_late_post(self):
+        self.assign()
+        self.sync(9.25,event(111,1,2,600))
+        self.post.assert_not_called()
+
+    def test_day_boundaries(self):
+        start=int(datetime(2027,1,1,4,tzinfo=lab.MSK).timestamp())
+        for h,ok in [(11,False),(12,True),(19,True),(20,False)]:
+            now=int(datetime(2026,12,31,h,tzinfo=lab.MSK).timestamp())
+            for league in ("США · НХЛ 26/27","NHL"):
+                self.assertEqual(lab.publication_window(league,start,now,(25,60)),ok)
+            for league in ("КХЛ","АХЛ","NHLX"):
+                self.assertFalse(lab.publication_window(league,start,now,(25,60)))
+                self.assertTrue(lab.publication_window(league,start,start-2700,(25,60)))
+        self.assertTrue(lab.publication_window("НХЛ",STAMP+2700,STAMP,(25,60)))
 
     def test_all_ten_markets(self):
         parts = [(2, 1), (1, 0), (1, 1)]

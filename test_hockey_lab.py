@@ -152,7 +152,7 @@ class Laboratory(unittest.TestCase):
         )
         self.assertEqual(lab.dashboard({})["total"], 0)
 
-    def test_bot_cycle_without_telegram_or_extra_requests(self):
+    def test_bot_cycle_with_tomorrow_feed_without_telegram(self):
         from contextlib import ExitStack
 
         with patch.dict(os.environ, BOT_TOKEN="test", CHAT_ID_FOOTBALL="test"):
@@ -175,17 +175,17 @@ class Laboratory(unittest.TestCase):
             mock("get_updates", return_value=[])
             mock("train_from_events")
             feed = mock(
-                "ruscore_get_events", side_effect=[[self.game], [], [self.game]]
+                "ruscore_get_events", side_effect=[[self.game], [], [self.game], []]
             )
             send = mock("send_telegram")
             odds = mock("xbet_get_odds_for_bet")
             save = mock("save_json")
             mock("analyze", return_value=None)
             bot.monitor()
-            self.assertEqual(feed.call_count, 3)
+            self.assertEqual(feed.call_count, 4)
             self.assertEqual(lab.dashboard({})["waiting"], 6)
             clock.now.return_value = NOW + timedelta(hours=4)
-            feed.side_effect = [[event(100, 1, 2, 45, [(1, 0)] * 3)], [], []]
+            feed.side_effect = [[event(100, 1, 2, 45, [(1, 0)] * 3)], [], [], []]
             bot.monitor()
             self.assertEqual(lab.dashboard({})["total"], 6)
             for func in (save, send, odds):
